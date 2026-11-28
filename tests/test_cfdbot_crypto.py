@@ -24,6 +24,7 @@ def test_long_breakout_gives_euro_amount_and_is_sent_once():
     stop_pct = (pos["entry"] - pos["stop"]) / pos["entry"]
     assert abs(pos["risk_eur"] - min(2.0, 95 * stop_pct)) < 0.02
     assert "💶 Compra circa" in out[0] and "solo acquisto" in out[0]
+    assert "🔁 Oppure con il CFD" in out[0] and pos["cfd"]["risk_eur"] == 2.0
     out.clear()
     crypto.process(now + timedelta(hours=1), fetcher_for(daily), st, 1.0, 100.0, 2.0, out.append)
     assert not [t for t in out if "SEGNALE" in t]
