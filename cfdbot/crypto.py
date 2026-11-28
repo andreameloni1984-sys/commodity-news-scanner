@@ -32,6 +32,9 @@ MAX_PRICE_AGE = timedelta(hours=3)
 MAX_CHASE_ATR = 1.0
 MAX_SHARE = 0.95
 CFD_LEVERAGE = 2   # ESMA: CFD su cripto con leva massima 1:2
+# Dopo un grande crollo (oltre il 30% sotto il massimo dei 90 giorni) i segnali hanno reso ~0R
+# (67 segnali in 10 anni, peggio in entrambe le metà del periodo): solo un avviso nel messaggio.
+CRASH_DAYS, CRASH_LIMIT = 90, 0.30
 
 
 @dataclass(frozen=True)
@@ -87,6 +90,9 @@ def entry_signal(coin: Coin, daily: Bars, now: datetime) -> tuple[dict | None, s
            "stop": round(stop, coin.decimals), "target": round(target, coin.decimals),
            "stop_dist": round(abs(price - stop), coin.decimals), "target_dist": round(abs(target - price), coin.decimals),
            "atr": setup.atr, "reasons": setup.reasons, "opened_at": now.isoformat()}
+    peak = max(bars.high[-CRASH_DAYS:])
+    if peak and price < peak * (1 - CRASH_LIMIT):
+        pos["after_crash"] = round(price / peak - 1, 3)
     t1 = strategy.swing_target(bars, setup.direction, price, setup.atr)
     if t1 is not None and abs(t1 - price) < abs(target - price):
         pos.update({"target1": round(t1, coin.decimals), "target1_dist": round(abs(t1 - price), coin.decimals)})
