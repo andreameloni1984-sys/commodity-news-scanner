@@ -63,11 +63,11 @@ def size(entry: float, stop: float, eurusd: float | None, account: float | None,
 
 
 def size_cfd(entry: float, stop: float, eurusd: float | None, account: float | None, risk_pct: float) -> dict:
-    """Quantità CFD per rischiare risk_pct del conto allo stop (posizione SHORT)."""
-    if not account or not eurusd or stop <= entry:
+    """Quantità CFD (LONG o SHORT) per rischiare risk_pct del conto allo stop."""
+    if not account or not eurusd or stop == entry:
         return {"risk_pct": risk_pct}
     risk = account * risk_pct / 100
-    units = risk / ((stop - entry) / eurusd)
+    units = risk / (abs(stop - entry) / eurusd)
     notional = units * entry / eurusd
     return {"risk_pct": risk_pct, "risk_eur": round(risk, 2), "units": round(units, 6),
             "notional_eur": round(notional, 2), "margin_eur": round(notional / CFD_LEVERAGE, 2)}
@@ -171,7 +171,11 @@ def process(now: datetime, fetcher: Callable[..., Bars], st: dict, eurusd: float
             continue
         cr["last_eval"][coin.key] = bar_id
         if sig:
-            sizer = size if sig["direction"] == "LONG" else size_cfd
-            sig.update(sizer(sig["entry"], sig["stop"], eurusd, account, risk_pct))
+            if sig["direction"] == "LONG":
+                sig.update(size(sig["entry"], sig["stop"], eurusd, account, risk_pct))
+                # alternativa con il CFD (stop automatico sicuro, ma costo per notte)
+                sig["cfd"] = size_cfd(sig["entry"], sig["stop"], eurusd, account, risk_pct)
+            else:
+                sig.update(size_cfd(sig["entry"], sig["stop"], eurusd, account, risk_pct))
             cr["open"][coin.key] = sig
             emit(messages.crypto_signal(coin, sig))

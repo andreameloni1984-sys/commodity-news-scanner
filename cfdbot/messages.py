@@ -217,6 +217,11 @@ def crypto_signal(coin, pos: dict) -> str:
         lines.append("Imposta ACCOUNT_SIZE per avere la cifra in euro.")
     if not long_ and pos.get("units"):
         lines.append(f"🔢 Quantità da inserire: {f(pos['units'], 4)}")
+    cfd = pos.get("cfd") or {}
+    if long_ and cfd.get("units"):
+        lines += ["", f"🔁 Oppure con il CFD {coin.t212} (stop automatico sicuro, ma costo per notte): "
+                      f"COMPRA {f(cfd['units'], 4)} · posizione circa {f(cfd['notional_eur'], 2)} € "
+                      f"· margine circa {f(cfd['margin_eur'], 2)} € · stessi stop e take profit"]
     lines += ["⏱️ Durata massima 5 giorni (anche nel weekend: le cripto non chiudono mai)", "",
               "Perché: " + "; ".join(pos["reasons"]), ""]
     if long_:
