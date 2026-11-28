@@ -199,6 +199,9 @@ def crypto_signal(coin, pos: dict) -> str:
         if pos.get("notional_eur"):
             lines.append(f"💶 Posizione da circa {f(pos['notional_eur'], 2)} € "
                          f"(Trading 212 blocca circa {f(pos['margin_eur'], 2)} € di margine)")
+    if pos.get("after_crash") is not None:
+        lines += [f"⚠️ {coin.name} è {_pct(pos['after_crash'])} dal massimo di 90 giorni: dopo i grandi crolli "
+                  "questi segnali hanno reso molto meno (circa 0 R, meno di metà vincenti). Valuta metà quantità.", ""]
     lines += [f"Prezzo d'ingresso: {f(e, d)} $",
               f"🛑 Stop: {f(pos['stop'], d)} $ ({down}{_pct(pos['stop_dist'] / e)})"]
     gain = lambda dist: (f" → guadagni circa {f(pos['risk_eur'] * dist / pos['stop_dist'], 2)} €"

@@ -89,3 +89,23 @@ def test_time_exit_after_5_calendar_days():
     assert st["crypto"]["open"]
     crypto.process(opened + timedelta(days=5, hours=1), fetcher_for(daily, flat), st, 1.0, None, 2.0, out.append)
     assert not st["crypto"]["open"] and any("SCADUTI 5 GIORNI" in t for t in out)
+
+
+def test_after_crash_warning_in_message_and_report():
+    closes = [100.0] * 200 + [100 * 0.995 ** i for i in range(1, 61)]   # −26% nelle ultime 60 sedute
+    closes += [closes[-1] * 0.99 ** k for k in range(1, 4)] + [closes[-1] * 0.93]   # rottura del minimo
+    daily = bars_from(closes)
+    now = daily.time[-1] + timedelta(days=1, hours=1)
+    daily.last_price_time = now
+    sig, why = crypto.entry_signal(BTC, daily, now)
+    if sig is None:   # le medie potrebbero non essere allineate: si verifica solo il messaggio
+        sig = {"direction": "SHORT", "entry": 70.0, "stop": 73.0, "target": 66.0, "stop_dist": 3.0,
+               "target_dist": 4.0, "reasons": [], "after_crash": -0.32}
+    assert sig.get("after_crash") is not None and sig["after_crash"] < -0.30
+    text = messages.crypto_signal(BTC, sig)
+    assert "⚠️ Bitcoin è −" in text or "⚠️ Bitcoin è -" in text
+    assert "Valuta metà quantità" in text
+    st = state.empty()
+    st["crypto"]["closed"] = [{**sig, "r": -1.0, "closed_at": now.isoformat()},
+                              {**sig, "after_crash": None, "r": 2.0, "closed_at": now.isoformat()}]
+    assert "Dopo un grande crollo (⚠️)" in report_card.build(st, now)

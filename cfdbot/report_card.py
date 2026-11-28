@@ -74,6 +74,10 @@ def build(st: dict, now: datetime) -> str:
             rows = [c for c in cr_closed if c.get("direction", "LONG") == d]
             if rows:
                 lines.append(f"• {d}: {_line(rows)}")
+        crash = [c for c in cr_closed if c.get("after_crash") is not None]
+        if crash:
+            lines.append(f"• Dopo un grande crollo (⚠️): {_line(crash)} · altri: "
+                         f"{_line([c for c in cr_closed if c.get('after_crash') is None])}")
     open_now = st.get("open", {})
     lines += ["", f"Posizioni ancora aperte: {len(open_now)}"]
     errors = st.get("errors", {})
