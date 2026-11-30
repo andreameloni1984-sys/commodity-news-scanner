@@ -259,3 +259,38 @@ def crypto_closed(coin, pos: dict, history: list[dict]) -> str:
         lines.append(f"Risultato circa {pos['r'] * pos['risk_eur']:+.2f} €".replace(".", ","))
     lines.append(f"Storico cripto: {len(history)} operazioni · vincenti {wins} · totale {total:+.1f}R".replace(".", ","))
     return "\n".join(lines)
+
+
+def _rome(t: str, day: str) -> str:
+    from datetime import datetime, time as _t
+    from zoneinfo import ZoneInfo
+    dt = datetime.combine(datetime.fromisoformat(day).date(), _t.fromisoformat(t), ZoneInfo("America/New_York"))
+    return dt.astimezone(ZoneInfo("Europe/Rome")).strftime("%H:%M")
+
+
+def ict_signal(name: str, t212: str, d: int, a: dict) -> str:
+    long_ = a["side"] > 0
+    lines = [f"🔍 MODELLO ICT — {name} · {'🟢 LONG (compra)' if long_ else '🔴 SHORT (vendi)'} · CFD {t212}",
+             "(market maker " + ("buy" if long_ else "sell") + " model, candele da 15 minuti)", "",
+             f"1️⃣ Presa di liquidità: {'sotto il minimo' if long_ else 'sopra il massimo'} di ieri "
+             f"({f(a['level'], d)}) alle {_rome(a['sweep_at'], a['day'])}",
+             f"2️⃣ Cambio di struttura alle {_rome(a['mss_at'], a['day'])}",
+             f"3️⃣ Fair value gap: {f(a['fvg'][0], d)} – {f(a['fvg'][1], d)}"]
+    if a.get("smt"):
+        lines.append(a["smt"])
+    lines += ["",
+              f"📥 Ingresso: quando il prezzo torna a {f(a['entry'], d)} (ordine limite), entro le 18:00 italiane",
+              f"🛑 Stop: {f(a['stop'], d)}  (distanza {f(a['stop_dist'], d)})",
+              f"🎯 Obiettivo 1 (2R): {f(a['target1'], d)}",
+              f"🚀 Obiettivo 2 (−2 deviazioni standard): {f(a['target2'], d)}",
+              "⏱️ Chiudi comunque entro le 22:00 italiane (fine seduta di Wall Street)", "",
+              *sizing_lines({**a, "direction": "LONG" if long_ else "SHORT"}), "",
+              "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze.",
+              "🔬 IN OSSERVAZIONE: nei test su 2 anni questo modello è stato intorno a zero; il pagellino lo misura a parte."]
+    return "\n".join(lines)
+
+
+def ict_closed(name: str, a: dict) -> str:
+    icon = {"stop": "❌", "obiettivo 2R": "✅", "chiuso a fine giornata": "⏱️", "non concluso": "⏱️"}.get(a["result"], "ℹ️")
+    eur = f" · circa {a['r'] * a['risk_eur']:+.2f} €".replace(".", ",") if a.get("risk_eur") else ""
+    return f"🔍 MODELLO ICT — {name}: {icon} {a['result']} · {a['r']:+.2f}R{eur}".replace("+0.00R", "0R")
