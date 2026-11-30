@@ -116,7 +116,9 @@ def smt_note(key: str, side: int, day, days_by: dict) -> str:
 
 
 def evaluate(alert: dict, bars: list) -> dict | None:
-    """Esito dell'avviso sulle candele dopo il setup: None finché non è concluso."""
+    """Esito dell'avviso sulle candele dopo il setup: None finché non è concluso.
+
+    Tiene anche la cronologia in alert: "fill_at" (ora NY dell'ingresso) e "live" (stato in corso)."""
     side, entry, stop, t1 = alert["side"], alert["entry"], alert["stop"], alert["target1"]
     risk = abs(entry - stop)
     later = [b for b in bars if b[0] > time.fromisoformat(alert["ready_at"]) and b[0] < END]
@@ -125,8 +127,11 @@ def evaluate(alert: dict, bars: list) -> dict | None:
         if not filled:
             if t > LAST_ENTRY:
                 return {"result": "non entrato", "r": 0.0}
+            if (h >= t1) if side > 0 else (l <= t1):
+                return {"result": "scappato senza ritorno", "r": 0.0}   # obiettivo toccato prima dell'ingresso
             if (l <= entry) if side > 0 else (h >= entry):
                 filled = True
+                alert.setdefault("fill_at", t.isoformat())
                 if (l <= stop) if side > 0 else (h >= stop):
                     return {"result": "stop", "r": -1.0}
             continue
@@ -134,6 +139,8 @@ def evaluate(alert: dict, bars: list) -> dict | None:
             return {"result": "stop", "r": -1.0}
         if (h >= t1) if side > 0 else (l <= t1):
             return {"result": "obiettivo 2R", "r": 2.0}
+    if later:
+        alert["last_price"] = later[-1][4]
     return None if not later or later[-1][0] < time(15, 45) else (
         {"result": "chiuso a fine giornata", "r": round((later[-1][4] - entry) * side / risk, 2)} if filled
         else {"result": "non entrato", "r": 0.0})
@@ -169,15 +176,27 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
             if today > day:
                 ict["alerts"].pop(akey)
             continue
+        name, dec = MARKETS[alert["key"]][0], MARKETS[alert["key"]][3]
         out = evaluate(alert, days[day])
         if out is None and today > day:
             out = {"result": "non concluso", "r": 0.0}
+        loud = not alert.get("silent")
+        # aggiornamento: ingresso appena scattato (l'operazione è ancora aperta)
+        if loud and alert.get("fill_at") and not alert.get("fill_notified") and (out is None or out["result"] != "stop"):
+            alert["fill_notified"] = True
+            emit(messages.ict_update(name, dec, alert, "fill"))
         if out:
             done = {**alert, **out, "closed_at": now.isoformat()}
             ict["alerts"].pop(akey)
             ict["closed"] = (ict["closed"] + [done])[-300:]
-            if out["result"] != "non entrato" and not alert.get("silent"):
-                emit(messages.ict_closed(MARKETS[alert["key"]][0], done))
+            if not loud:
+                continue
+            if out["result"] == "non entrato":
+                emit(messages.ict_update(name, dec, alert, "expired"))
+            elif out["result"] == "scappato senza ritorno":
+                emit(messages.ict_update(name, dec, alert, "escaped"))
+            else:
+                emit(messages.ict_closed(name, done))
     # 2) nuovi setup di oggi
     for key, days in data.items():
         if today not in days:

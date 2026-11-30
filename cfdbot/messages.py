@@ -294,3 +294,20 @@ def ict_closed(name: str, a: dict) -> str:
     icon = {"stop": "❌", "obiettivo 2R": "✅", "chiuso a fine giornata": "⏱️", "non concluso": "⏱️"}.get(a["result"], "ℹ️")
     eur = f" · circa {a['r'] * a['risk_eur']:+.2f} €".replace(".", ",") if a.get("risk_eur") else ""
     return f"🔍 MODELLO ICT — {name}: {icon} {a['result']} · {a['r']:+.2f}R{eur}".replace("+0.00R", "0R")
+
+
+def ict_update(name: str, d: int, a: dict, kind: str) -> str:
+    """Aggiornamenti dell'avviso ICT: ingresso scattato, ordine scaduto, prezzo scappato."""
+    if kind == "fill":
+        when = _rome(a["fill_at"], a["day"])
+        last = f" · prezzo ora circa {f(a['last_price'], d)}" if a.get("last_price") else ""
+        return "\n".join([
+            f"📥 MODELLO ICT — {name}: ingresso SCATTATO alle {when} a {f(a['entry'], d)}{last}",
+            f"Operazione aperta: stop {f(a['stop'], d)} · obiettivo {f(a['target1'], d)}.",
+            "Se non avevi messo l'ordine limite, NON entrare adesso se il prezzo si è già allontanato "
+            "dall'ingresso: rischio e guadagno non sarebbero più quelli del segnale."])
+    if kind == "expired":
+        return (f"⏹️ MODELLO ICT — {name}: il prezzo non è tornato a {f(a['entry'], d)} entro le 18:00. "
+                "Cancella l'ordine limite: il setup è scaduto.")
+    return (f"🏃 MODELLO ICT — {name}: il prezzo è arrivato all'obiettivo senza tornare all'ingresso. "
+            "Cancella l'ordine limite: il treno è passato, non inseguirlo.")
