@@ -145,7 +145,7 @@ def new_signal(inst: Instrument, daily: Bars, now: datetime, eurusd: float | Non
         "key": inst.key, "direction": setup.direction, "kind": setup.kind,
         "entry": round(price, inst.decimals), "stop": round(stop, inst.decimals), "target": round(target, inst.decimals),
         "stop_dist": round(abs(price - stop), inst.decimals), "target_dist": round(abs(target - price), inst.decimals),
-        "atr": setup.atr, "reasons": setup.reasons, "opened_at": now.isoformat(),
+        "atr": setup.atr, "reasons": setup.reasons, "opened_at": now.isoformat(), "source": daily.source,
         **size_position(price, stop, eurusd),
     }
     if target1 is not None:

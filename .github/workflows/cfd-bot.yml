@@ -20,6 +20,8 @@ jobs:
       BARS_CACHE_DIR: data/bars
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # Prezzi OANDA (conto demo, solo lettura dei prezzi): se manca si usa Yahoo
+      OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
       ACCOUNT_SIZE: ${{ vars.ACCOUNT_SIZE }}
       RISK_PCT: ${{ vars.RISK_PCT }}
       CFD_INSTRUMENTS: ${{ vars.CFD_INSTRUMENTS }}

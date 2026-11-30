@@ -17,6 +17,8 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # Prezzi OANDA (conto demo, solo lettura dei prezzi): se manca si usa Yahoo
+      OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
       STATE_PATH: data/cfd_state.json
       BRIEF_STATE_PATH: data/brief_state.json
     steps:
