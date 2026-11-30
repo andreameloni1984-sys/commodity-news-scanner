@@ -149,8 +149,44 @@ def evaluate(alert: dict, bars: list) -> dict | None:
         else {"result": "non entrato", "r": 0.0})
 
 
+def _calendar() -> list:
+    from .briefing import fetch_calendar
+    return fetch_calendar()
+
+
+def trend_note(side: int, daily, now: datetime) -> tuple[int | None, str]:
+    """Il setup va a favore o contro il trend giornaliero di Gagarin (il video preferisce a favore)."""
+    if daily is None:
+        return None, ""
+    from . import strategy
+    from .data import completed_daily
+    t = strategy.trend(completed_daily(daily, now))
+    if t == side:
+        return t, "📈 A favore del trend giornaliero (il video lo preferisce)"
+    if t == -side:
+        return t, "⚠️ Contro il trend giornaliero: il video consiglia di seguire il quadro più grande"
+    return t, "⚪ Trend giornaliero laterale"
+
+
+def news_note(day, mss_at: str, calendar: list) -> str:
+    """Dato USA uscito vicino alla candela del cambio di struttura: possibile movimento da notizia."""
+    from .briefing import _when, is_relevant
+    start = datetime.combine(day, time.fromisoformat(mss_at), NY)
+    lo, hi = start - timedelta(minutes=15), start + timedelta(minutes=BAR_MIN + 5)
+    hits = []
+    for e in calendar or []:
+        t = _when(e)
+        if t and is_relevant(e) and lo <= t <= hi:
+            hits.append(f"«{e.get('title', '')}» ({t.astimezone(ZoneInfo('Europe/Rome')):%H:%M})")
+    if not hits:
+        return ""
+    return ("⚠️ La rottura è avvenuta all'uscita di " + ", ".join(hits)
+            + ": possibile movimento da notizia, non da accumulo")
+
+
 def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float, float], dict],
-            emit: Callable[[str], None]) -> None:
+            emit: Callable[[str], None], dailies: dict | None = None,
+            calendar_fetcher: Callable[[], list] | None = None) -> None:
     ict = st.setdefault("ict", {})
     for part, empty in (("alerts", {}), ("closed", [])):
         ict.setdefault(part, empty)
@@ -201,6 +237,7 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
             else:
                 emit(messages.ict_closed(name, done))
     # 2) nuovi setup di oggi
+    calendar = None
     for key, days in data.items():
         if today not in days:
             continue
@@ -208,7 +245,9 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
         if not prev:
             continue
         name, _, t212, dec, spread = MARKETS[key]
-        complete = [b for b in days[today]
+        # candele davvero chiuse: finite secondo l'orologio E già seguite da un'altra candela nei dati
+        # (i dati arrivano in ritardo: l'ultima candela può essere ancora in formazione)
+        complete = [b for b in days[today][:-1]
                     if datetime.combine(today, b[0], NY) + timedelta(minutes=BAR_MIN) <= local]
         for side in (1, -1):
             akey = f"{key}:{today.isoformat()}:{side}"
@@ -223,6 +262,13 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
             if risk <= 0 or (entry - stop) * side <= 0:
                 continue
             bars_in = [b for b in complete if START <= b[0] < END]
+            trend_info = trend_note(side, (dailies or {}).get(key), now)
+            if calendar is None:
+                try:
+                    calendar = (calendar_fetcher or _calendar)()
+                except Exception:  # noqa: BLE001
+                    calendar = []
+            news = news_note(today, setup["mss_at"], calendar)
             ready = bars_in[setup["ready_after"]][0]
             late = local - (datetime.combine(today, ready, NY) + timedelta(minutes=BAR_MIN)) > MAX_DELAY
             alert = {"akey": akey, "key": key, "day": today.isoformat(), "side": side, "entry": round(entry, dec),
@@ -233,6 +279,7 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
                      "stop_dist": round(risk, dec), "target_dist": round(2 * risk, dec),
                      "smt": smt_note(key, side, today, smt_days), "silent": late,
                      "now_price": round(complete[-1][4], dec), "basis_risk": key in BASIS_RISK,
+                     "trend": trend_info[0], "trend_note": trend_info[1], "news": news,
                      **sizing(entry, stop)}
             ict["alerts"][akey] = alert
             if not late:   # setup trovato in ritardo (dati mancanti): solo misurato, niente avviso

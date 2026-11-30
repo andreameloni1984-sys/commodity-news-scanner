@@ -83,6 +83,12 @@ def build(st: dict, now: datetime) -> str:
         ic_week = [c for c in ic if datetime.fromisoformat(c.get("closed_at", "1970-01-01T00:00:00+00:00")) >= week_ago]
         lines += ["", "🔍 Modello ICT (in osservazione, contati anche quelli non segnalati per ritardo dei dati)",
                   "Ultimi 7 giorni: " + _line(ic_week), "Da quando è attivo: " + _line(ic)]
+        with_t = [c for c in ic if c.get("trend") == c.get("side")]
+        against = [c for c in ic if c.get("trend") == -c.get("side", 0)]
+        news = [c for c in ic if c.get("news")]
+        for label, rows in (("a favore del trend", with_t), ("contro il trend", against), ("con dato USA alla rottura", news)):
+            if rows:
+                lines.append(f"• {label}: {_line(rows)}")
     open_now = st.get("open", {})
     lines += ["", f"Posizioni ancora aperte: {len(open_now)}"]
     errors = st.get("errors", {})

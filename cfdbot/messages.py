@@ -281,6 +281,9 @@ def ict_signal(name: str, t212: str, d: int, a: dict) -> str:
              f"3️⃣ Fair value gap: {f(a['fvg'][0], d)} – {f(a['fvg'][1], d)}"]
     if a.get("smt"):
         lines.append(a["smt"])
+    for extra in (a.get("trend_note"), a.get("news")):
+        if extra:
+            lines.append(extra)
     lines += ["",
               f"📥 Ingresso: quando il prezzo torna a {f(a['entry'], d)} (ordine limite), entro le 18:00 italiane",
               f"🛑 Stop: {f(a['stop'], d)}  (distanza {f(a['stop_dist'], d)})",
