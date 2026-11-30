@@ -117,7 +117,7 @@ def test_last_bar_in_data_is_not_used_yet():
 
 def test_news_and_trend_notes():
     day = datetime(2026, 11, 30).date()
-    cal = [{"title": "Chicago PMI", "country": "USD", "impact": "Medium", "date": "2026-11-30T09:45:00-05:00"}]
+    cal = [{"title": "Chicago PMI", "country": "USD", "impact": "Low", "date": "2026-11-30T09:45:00-05:00"}]
     note = ict.news_note(day, "09:45", cal)
     assert "Chicago PMI" in note and "15:45" in note and "notizia" in note
     assert ict.news_note(day, "11:00", cal) == ""

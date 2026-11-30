@@ -170,13 +170,14 @@ def trend_note(side: int, daily, now: datetime) -> tuple[int | None, str]:
 
 def news_note(day, mss_at: str, calendar: list) -> str:
     """Dato USA uscito vicino alla candela del cambio di struttura: possibile movimento da notizia."""
-    from .briefing import _when, is_relevant
+    from .briefing import _when
     start = datetime.combine(day, time.fromisoformat(mss_at), NY)
     lo, hi = start - timedelta(minutes=15), start + timedelta(minutes=BAR_MIN + 5)
     hits = []
     for e in calendar or []:
         t = _when(e)
-        if t and is_relevant(e) and lo <= t <= hi:
+        # qualsiasi dato USA, anche di impatto basso: basta poco per creare una rottura "da notizia"
+        if t and e.get("country") == "USD" and "speaks" not in str(e.get("title", "")).lower() and lo <= t <= hi:
             hits.append(f"«{e.get('title', '')}» ({t.astimezone(ZoneInfo('Europe/Rome')):%H:%M})")
     if not hits:
         return ""
