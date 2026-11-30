@@ -194,10 +194,12 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
     local = now.astimezone(NY)
     if local.weekday() >= 5:
         return
-    data = {}
+    data, sources = {}, {}
     for key, (name, sym, _, _, _) in MARKETS.items():
         try:
-            data[key] = day_bars(fetcher(sym, range_="5d", interval="5m"))
+            raw = fetcher(sym, range_="5d", interval="5m")
+            sources[key] = getattr(raw, "source", "yahoo")
+            data[key] = day_bars(raw)
         except DataError as exc:
             log.warning("ICT %s: %s", name, exc)
     smt_days = {}
@@ -279,7 +281,7 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
                      "mss_at": setup["mss_at"], "ready_at": ready.isoformat(),
                      "stop_dist": round(risk, dec), "target_dist": round(2 * risk, dec),
                      "smt": smt_note(key, side, today, smt_days), "silent": late,
-                     "now_price": round(complete[-1][4], dec), "basis_risk": key in BASIS_RISK,
+                     "now_price": round(complete[-1][4], dec), "basis_risk": key in BASIS_RISK and sources.get(key, "yahoo") == "yahoo",
                      "trend": trend_info[0], "trend_note": trend_info[1], "news": news,
                      **sizing(entry, stop)}
             ict["alerts"][akey] = alert

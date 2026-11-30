@@ -280,3 +280,32 @@ def test_fetch_alternates_hosts_and_falls_back_to_copy(tmp_path, monkeypatch):
     assert bars.close == [10.0] and hosts == ["query1", "query2"] and waits == [3]
     copy = data.fetch("GC=F", session=Session([429] * 4), sleep=lambda s: None)
     assert copy.close == [10.0]
+
+
+def test_kraken_and_oanda_parsing(monkeypatch):
+    from cfdbot import data
+
+    class Resp:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): pass
+        def json(self): return self.payload
+
+    class Http:
+        def __init__(self, payload): self.payload, self.calls = payload, []
+        def get(self, url, **kw): self.calls.append((url, kw)); return Resp(self.payload)
+
+    import time as _t
+    now = int(_t.time()) // 86400 * 86400
+    k = Http({"error": [], "result": {"XXBTZUSD": [[now - 86400, "1", "3", "0.5", "2", "2", "1", 1],
+                                                   [now, "2", "4", "1", "3", "3", "1", 1]], "last": now}})
+    bars = data._kraken("BTC-USD", "2y", "1d", k)
+    assert bars.source == "kraken" and bars.close == [2.0, 3.0] and bars.last_price == 3.0
+    monkeypatch.setenv("OANDA_TOKEN", "x")
+    o = Http({"candles": [{"time": str(now - 86400), "mid": {"o": "10", "h": "12", "l": "9", "c": "11"}, "complete": True},
+                          {"time": str(now), "mid": {"o": "11", "h": "13", "l": "10", "c": "12.5"}, "complete": False}]})
+    bars = data._oanda("GC=F", "2y", "1d", o)
+    assert bars.source == "oanda" and bars.close[-1] == 12.5 and "XAU_USD" in o.calls[0][0]
+    assert o.calls[0][1]["headers"]["Authorization"] == "Bearer x"
+    assert data._oanda("GC=F", "10y", "1d", o) is None          # storici lunghi: Yahoo
+    monkeypatch.delenv("OANDA_TOKEN")
+    assert data._oanda("GC=F", "2y", "1d", o) is None           # senza chiave: Yahoo

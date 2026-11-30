@@ -81,7 +81,7 @@ def new_signal(inst: Instrument, pos: dict) -> str:
         "",
         ("⚠️ Questi sono prezzi del FUTURE: su Trading 212 il CFD può valere diverso (l'oro spot di solito "
          "20-40 $ più basso). Entra al prezzo che vedi e usa le DISTANZE di stop e take profit indicate sopra."
-         if inst.key in ("oro", "wti") else
+         if inst.key in ("oro", "wti") and pos.get("source", "yahoo") == "yahoo" else
          "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze di stop e take profit."),
         FOOTER,
     ]
