@@ -275,7 +275,8 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
 
     if os.getenv("ICT", "1").strip() != "0":
         try:
-            ict.process(now, fetcher, st, lambda entry, stop: size_position(entry, stop, eurusd), emit)
+            ict.process(now, fetcher, st, lambda entry, stop: size_position(entry, stop, eurusd), emit,
+                        dailies=dailies)
         except Exception as exc:  # noqa: BLE001 — il modello in osservazione non deve fermare il bot
             log.warning("ICT non eseguito: %s", exc)
 

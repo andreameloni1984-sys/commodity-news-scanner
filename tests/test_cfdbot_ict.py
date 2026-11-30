@@ -56,14 +56,17 @@ def test_process_sends_once_and_tracks(monkeypatch):
             self.time = [datetime.combine(d, t, NY).astimezone(timezone.utc) for d, t, *_ in rows]
             self.open = [r[2] for r in rows]; self.high = [r[3] for r in rows]
             self.low = [r[4] for r in rows]; self.close = [r[5] for r in rows]
-    rows = [(prev_day, x[0], *x[1:]) for x in PREV] + [(day, x[0], *x[1:]) for x in TODAY]
+    # l'ultima candela nei dati è considerata ancora in formazione: ne serve una dopo il gap
+    rows = ([(prev_day, x[0], *x[1:]) for x in PREV] + [(day, x[0], *x[1:]) for x in TODAY]
+            + [(day, time(4, 45), 100.9, 101.0, 100.6, 100.8)])
     fetch = lambda sym, range_="5d", interval="5m": Bars(rows)
     st, out = state.empty(), []
-    now = datetime.combine(day, time(5, 0), NY)
-    ict.process(now, fetch, st, lambda e, s: {"risk_pct": 2, "risk_eur": 2.0, "units": 1.0}, out.append)
+    now = datetime.combine(day, time(5, 5), NY)
+    ict.process(now, fetch, st, lambda e, s: {"risk_pct": 2, "risk_eur": 2.0, "units": 1.0}, out.append,
+                calendar_fetcher=lambda: [])
     assert len([m for m in out if "MODELLO ICT" in m]) == 4          # stesso setup sui 4 strumenti di prova
     out.clear()
-    ict.process(now + timedelta(minutes=15), fetch, st, lambda e, s: {}, out.append)
+    ict.process(now + timedelta(minutes=15), fetch, st, lambda e, s: {}, out.append, calendar_fetcher=lambda: [])
     assert not out
 
 
@@ -93,3 +96,35 @@ def test_gold_alert_gives_distances_from_current_price():
     assert "stop 32,20 $ e obiettivo 64,40 $ dal tuo prezzo d'ingresso" in upd
     nq = messages.ict_signal("Nasdaq 100", "US 100", 1, {**a, "key": "nasdaq", "basis_risk": False})
     assert "USA LE DISTANZE" not in nq
+
+
+
+def test_last_bar_in_data_is_not_used_yet():
+    day = datetime(2026, 12, 1).date()
+    prev_day = day - timedelta(days=1)
+
+    class Bars:
+        def __init__(self, rows):
+            self.time = [datetime.combine(d, t, NY).astimezone(timezone.utc) for d, t, *_ in rows]
+            self.open = [r[2] for r in rows]; self.high = [r[3] for r in rows]
+            self.low = [r[4] for r in rows]; self.close = [r[5] for r in rows]
+    rows = [(prev_day, x[0], *x[1:]) for x in PREV] + [(day, x[0], *x[1:]) for x in TODAY]   # gap = ultima candela
+    st, out = state.empty(), []
+    ict.process(datetime.combine(day, time(5, 5), NY), lambda *a, **k: Bars(rows), st, lambda e, s: {}, out.append,
+                calendar_fetcher=lambda: [])
+    assert not out
+
+
+def test_news_and_trend_notes():
+    day = datetime(2026, 11, 30).date()
+    cal = [{"title": "Chicago PMI", "country": "USD", "impact": "Medium", "date": "2026-11-30T09:45:00-05:00"}]
+    note = ict.news_note(day, "09:45", cal)
+    assert "Chicago PMI" in note and "15:45" in note and "notizia" in note
+    assert ict.news_note(day, "11:00", cal) == ""
+    assert ict.trend_note(1, None, datetime(2026, 11, 30, tzinfo=timezone.utc)) == (None, "")
+    a = {"key": "oro", "day": "2026-11-30", "side": 1, "entry": 1.0, "stop": 0.5, "target1": 2.0, "target2": 3.0,
+         "level": 0.9, "fvg": [0.8, 1.0], "sweep_at": "09:00", "mss_at": "09:45", "stop_dist": 0.5, "target_dist": 1.0,
+         "smt": "", "trend_note": "⚠️ Contro il trend giornaliero: il video consiglia di seguire il quadro più grande",
+         "news": note}
+    text = messages.ict_signal("Oro", "Gold", 2, a)
+    assert "Contro il trend giornaliero" in text and "Chicago PMI" in text
