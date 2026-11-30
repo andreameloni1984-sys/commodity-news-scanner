@@ -12,7 +12,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import crypto, indicators, messages, notify, rebound, report_card, strategy, vol_alert
+from . import crypto, ict, indicators, messages, notify, rebound, report_card, strategy, vol_alert
 from . import sputnik_context
 from . import state as state_mod
 from .data import Bars, DataError, completed_daily, fetch
@@ -272,6 +272,12 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
                       for k, p in st["open"].items() if k in BY_KEY]
         emit(messages.daily_summary(rows, open_lines, stats(st)))
         st["last_summary"] = today
+
+    if os.getenv("ICT", "1").strip() != "0":
+        try:
+            ict.process(now, fetcher, st, lambda entry, stop: size_position(entry, stop, eurusd), emit)
+        except Exception as exc:  # noqa: BLE001 — il modello in osservazione non deve fermare il bot
+            log.warning("ICT non eseguito: %s", exc)
 
     if os.getenv("CFD_CRYPTO", "1").strip() != "0":
         account, risk_pct = _config()
