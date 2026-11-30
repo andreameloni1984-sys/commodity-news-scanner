@@ -19,6 +19,8 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # Prezzi OANDA (conto demo, solo lettura dei prezzi): se manca si usa Yahoo
       OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+      # Oro spot da Twelve Data (chiave gratuita): se manca si usa Yahoo
+      TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
       STATE_PATH: data/cfd_state.json
       BRIEF_STATE_PATH: data/brief_state.json
     steps:
