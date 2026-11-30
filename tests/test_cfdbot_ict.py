@@ -79,3 +79,17 @@ def test_updates_fill_expired_and_escaped():
     assert "ingresso SCATTATO alle 16:00" in msg and "NON entrare adesso" in msg
     assert "Cancella l'ordine" in messages.ict_update("Oro", 2, base, "expired")
     assert "il treno è passato" in messages.ict_update("Oro", 2, base, "escaped")
+
+
+def test_gold_alert_gives_distances_from_current_price():
+    a = {"key": "oro", "day": "2026-11-30", "side": 1, "entry": 3666.4, "stop": 3634.2, "target1": 3730.8,
+         "target2": 3781.6, "level": 3642.7, "fvg": [3650.4, 3666.4], "sweep_at": "09:00", "mss_at": "09:45",
+         "stop_dist": 32.2, "target_dist": 64.4, "smt": "", "now_price": 3669.4, "basis_risk": True}
+    text = messages.ict_signal("Oro", "Gold", 2, a)
+    assert "USA LE DISTANZE" in text and "Ingresso: 3,00 $ sotto il prezzo attuale" in text
+    assert "Stop: 35,20 $ sotto" in text and "Obiettivo 1: 61,40 $ sopra" in text
+    assert text.index("USA LE DISTANZE") > text.index("Obiettivo 2")
+    upd = messages.ict_update("Oro", 2, {**a, "fill_at": "10:15:00", "last_price": 3666.5}, "fill")
+    assert "stop 32,20 $ e obiettivo 64,40 $ dal tuo prezzo d'ingresso" in upd
+    nq = messages.ict_signal("Nasdaq 100", "US 100", 1, {**a, "key": "nasdaq", "basis_risk": False})
+    assert "USA LE DISTANZE" not in nq

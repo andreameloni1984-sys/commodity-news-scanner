@@ -36,6 +36,9 @@ MARKETS = {
     "nasdaq": ("Nasdaq 100", "NQ=F", "US 100", 1, 2.0),
 }
 SMT_GROUP = {"sp500": "ES=F", "nasdaq": "NQ=F", "dow": "YM=F"}
+# CFD Trading 212 su prezzo spot o su un altro contratto: il future (dati del bot) può valere diversamente
+# (oro: future ~20-40 $ sopra lo spot). Per questi il messaggio dà le distanze dal prezzo attuale.
+BASIS_RISK = {"oro", "wti"}
 
 
 def _f(x: float, d: int) -> str:
@@ -228,7 +231,9 @@ def process(now: datetime, fetcher: Callable, st: dict, sizing: Callable[[float,
                      "fvg": [round(x, dec) for x in setup["fvg"]], "sweep_at": setup["sweep_at"],
                      "mss_at": setup["mss_at"], "ready_at": ready.isoformat(),
                      "stop_dist": round(risk, dec), "target_dist": round(2 * risk, dec),
-                     "smt": smt_note(key, side, today, smt_days), "silent": late, **sizing(entry, stop)}
+                     "smt": smt_note(key, side, today, smt_days), "silent": late,
+                     "now_price": round(complete[-1][4], dec), "basis_risk": key in BASIS_RISK,
+                     **sizing(entry, stop)}
             ict["alerts"][akey] = alert
             if not late:   # setup trovato in ritardo (dati mancanti): solo misurato, niente avviso
                 emit(messages.ict_signal(name, t212, dec, alert))

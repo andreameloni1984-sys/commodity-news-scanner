@@ -79,7 +79,10 @@ def new_signal(inst: Instrument, pos: dict) -> str:
         *([""] + pos["sputnik"]["lines"] + ["(contesto informativo da Sputnik: il segnale tecnico non cambia)"]
           if pos.get("sputnik", {}).get("lines") else []),
         "",
-        "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze di stop e take profit.",
+        ("⚠️ Questi sono prezzi del FUTURE: su Trading 212 il CFD può valere diverso (l'oro spot di solito "
+         "20-40 $ più basso). Entra al prezzo che vedi e usa le DISTANZE di stop e take profit indicate sopra."
+         if inst.key in ("oro", "wti") else
+         "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze di stop e take profit."),
         FOOTER,
     ]
     return "\n".join(lines)
@@ -287,7 +290,23 @@ def ict_signal(name: str, t212: str, d: int, a: dict) -> str:
               *sizing_lines({**a, "direction": "LONG" if long_ else "SHORT"}), "",
               "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze.",
               "🔬 IN OSSERVAZIONE: nei test su 2 anni questo modello è stato intorno a zero; il pagellino lo misura a parte."]
+    if a.get("basis_risk") and a.get("now_price"):
+        at = next(i for i, x in enumerate(lines) if x.startswith("🚀 Obiettivo 2")) + 1
+        lines[at:at] = _distances(a, d)
     return "\n".join(lines)
+
+
+def _distances(a: dict, d: int) -> list[str]:
+    """Livelli come distanze dal prezzo di adesso: valgono anche se Trading 212 quota diverso dal future."""
+    now = a["now_price"]
+    def rel(level: float) -> str:
+        diff = level - now
+        return f"{f(abs(diff), d)} $ {'sopra' if diff > 0 else 'sotto'} il prezzo attuale"
+    return ["", "📏 SU TRADING 212 USA LE DISTANZE (i prezzi sopra sono del future, che vale diverso dal CFD):",
+            f"   Ingresso: {rel(a['entry'])}",
+            f"   Stop: {rel(a['stop'])}",
+            f"   Obiettivo 1: {rel(a['target1'])}",
+            f"   (prezzo del future al momento dell'avviso: {f(now, d)})"]
 
 
 def ict_closed(name: str, a: dict) -> str:
@@ -305,7 +324,10 @@ def ict_update(name: str, d: int, a: dict, kind: str) -> str:
             f"📥 MODELLO ICT — {name}: ingresso SCATTATO alle {when} a {f(a['entry'], d)}{last}",
             f"Operazione aperta: stop {f(a['stop'], d)} · obiettivo {f(a['target1'], d)}.",
             "Se non avevi messo l'ordine limite, NON entrare adesso se il prezzo si è già allontanato "
-            "dall'ingresso: rischio e guadagno non sarebbero più quelli del segnale."])
+            "dall'ingresso: rischio e guadagno non sarebbero più quelli del segnale."]
+            + ([f"📏 Su Trading 212: stop {f(abs(a['entry'] - a['stop']), d)} $ e obiettivo "
+                f"{f(abs(a['target1'] - a['entry']), d)} $ dal tuo prezzo d'ingresso (i prezzi sopra sono del future)."]
+               if a.get("basis_risk") else []))
     if kind == "expired":
         return (f"⏹️ MODELLO ICT — {name}: il prezzo non è tornato a {f(a['entry'], d)} entro le 18:00. "
                 "Cancella l'ordine limite: il setup è scaduto.")
