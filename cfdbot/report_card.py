@@ -78,7 +78,7 @@ def build(st: dict, now: datetime) -> str:
         if crash:
             lines.append(f"• Dopo un grande crollo (⚠️): {_line(crash)} · altri: "
                          f"{_line([c for c in cr_closed if c.get('after_crash') is None])}")
-    ic = [c for c in ((st.get("ict") or {}).get("closed") or []) if c.get("result") != "non entrato"]
+    ic = [c for c in ((st.get("ict") or {}).get("closed") or []) if c.get("result") not in ("non entrato", "scappato senza ritorno")]
     if ic:
         ic_week = [c for c in ic if datetime.fromisoformat(c.get("closed_at", "1970-01-01T00:00:00+00:00")) >= week_ago]
         lines += ["", "🔍 Modello ICT (in osservazione, contati anche quelli non segnalati per ritardo dei dati)",
