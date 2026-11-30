@@ -43,7 +43,7 @@ class Bars:
     close: list[float]
     last_price: float | None = None
     last_price_time: datetime | None = None
-    source: str = "yahoo"   # "oanda" (prezzi CFD spot), "kraken" (cripto) o "yahoo" (future / riserva)
+    source: str = "yahoo"   # "oanda"/"twelvedata" (prezzi spot), "kraken" (cripto) o "yahoo" (future / riserva)
 
     def __len__(self) -> int:
         return len(self.close)
@@ -126,6 +126,11 @@ OANDA_URL = "https://api-fxpractice.oanda.com/v3/instruments/{inst}/candles"
 OANDA = {"GC=F": "XAU_USD", "CL=F": "WTICO_USD", "BZ=F": "BCO_USD", "SI=F": "XAG_USD", "^GSPC": "SPX500_USD",
          "ES=F": "SPX500_USD", "^NDX": "NAS100_USD", "NQ=F": "NAS100_USD", "YM=F": "US30_USD", "EURUSD=X": "EUR_USD"}
 OANDA_GRAN = {"1d": ("D", 1), "1h": ("H1", 24), "15m": ("M15", 96), "5m": ("M5", 288)}
+# Twelve Data (chiave gratuita, solo email, TWELVEDATA_KEY): oro spot XAU/USD, come il CFD Gold di
+# Trading 212. Solo l'oro, per restare nel limite gratuito (800 richieste al giorno, 8 al minuto).
+TWELVE_URL = "https://api.twelvedata.com/time_series"
+TWELVE = {"GC=F": "XAU/USD"}
+TWELVE_GRAN = {"1d": ("1day", 1), "1h": ("1h", 24), "15m": ("15min", 96), "5m": ("5min", 288)}
 KRAKEN_URL = "https://api.kraken.com/0/public/OHLC"
 KRAKEN = {"BTC-USD": "XBTUSD", "ETH-USD": "ETHUSD"}
 KRAKEN_GRAN = {"1d": 1440, "1h": 60, "15m": 15, "5m": 5}
@@ -160,6 +165,29 @@ def _oanda(symbol: str, range_: str, interval: str, http) -> Bars | None:
                 [x[4] for x in rows], rows[-1][4], datetime.now(timezone.utc), "oanda")
 
 
+def _twelvedata(symbol: str, range_: str, interval: str, http) -> Bars | None:
+    key, pair = os.getenv("TWELVEDATA_KEY", "").strip(), TWELVE.get(symbol)
+    if not key or not pair or interval not in TWELVE_GRAN or _range_days(range_) > 3 * 366:
+        return None
+    gran, per_day = TWELVE_GRAN[interval]
+    r = http.get(TWELVE_URL, timeout=20, params={"symbol": pair, "interval": gran, "timezone": "UTC", "apikey": key,
+                                                  "outputsize": min(5000, _range_days(range_) * per_day)})
+    r.raise_for_status()
+    data = r.json()
+    if data.get("status") != "ok":
+        raise DataError(f"Twelve Data: {data.get('message', 'errore')}")
+    rows = []
+    for v in reversed(data.get("values", [])):      # Twelve Data dà prima le più recenti
+        t = datetime.fromisoformat(v["datetime"]).replace(tzinfo=timezone.utc)
+        if gran == "1day" and t.weekday() >= 5:
+            continue
+        rows.append((t, float(v["open"]), float(v["high"]), float(v["low"]), float(v["close"])))
+    if not rows:
+        raise DataError(f"nessuna barra Twelve Data per {symbol}")
+    return Bars(symbol, [x[0] for x in rows], [x[1] for x in rows], [x[2] for x in rows], [x[3] for x in rows],
+                [x[4] for x in rows], rows[-1][4], datetime.now(timezone.utc), "twelvedata")
+
+
 def _kraken(symbol: str, range_: str, interval: str, http) -> Bars | None:
     pair = KRAKEN.get(symbol)
     if not pair or interval not in KRAKEN_GRAN:
@@ -182,7 +210,7 @@ def _kraken(symbol: str, range_: str, interval: str, http) -> Bars | None:
 def fetch(symbol: str, range_: str = "2y", interval: str = "1d", session=None, sleep=time.sleep) -> Bars:
     http = session or requests
     if session is None:   # fonti principali; se non rispondono si passa a Yahoo
-        for source in (_oanda, _kraken):
+        for source in (_oanda, _twelvedata, _kraken):
             try:
                 bars = source(symbol, range_, interval, http)
             except (requests.RequestException, ValueError, KeyError, StopIteration, DataError) as exc:

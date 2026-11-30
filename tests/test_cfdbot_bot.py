@@ -309,3 +309,29 @@ def test_kraken_and_oanda_parsing(monkeypatch):
     assert data._oanda("GC=F", "10y", "1d", o) is None          # storici lunghi: Yahoo
     monkeypatch.delenv("OANDA_TOKEN")
     assert data._oanda("GC=F", "2y", "1d", o) is None           # senza chiave: Yahoo
+
+
+def test_twelvedata_gold_parsing(monkeypatch):
+    from cfdbot import data
+
+    class Resp:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): pass
+        def json(self): return self.payload
+
+    class Http:
+        def __init__(self, payload): self.payload, self.calls = payload, []
+        def get(self, url, **kw): self.calls.append((url, kw)); return Resp(self.payload)
+
+    monkeypatch.setenv("TWELVEDATA_KEY", "k")
+    h = Http({"status": "ok", "values": [
+        {"datetime": "2026-11-30 15:45:00", "open": "3640", "high": "3650", "low": "3635", "close": "3645"},
+        {"datetime": "2026-11-30 15:30:00", "open": "3630", "high": "3642", "low": "3628", "close": "3640"}]})
+    bars = data._twelvedata("GC=F", "5d", "15m", h)
+    assert bars.source == "twelvedata" and bars.close == [3640.0, 3645.0] and bars.last_price == 3645.0
+    assert h.calls[0][1]["params"]["symbol"] == "XAU/USD" and h.calls[0][1]["params"]["interval"] == "15min"
+    assert data._twelvedata("CL=F", "5d", "15m", h) is None          # solo l'oro
+    bad = Http({"status": "error", "message": "API key invalid"})
+    import pytest
+    with pytest.raises(data.DataError):
+        data._twelvedata("GC=F", "5d", "1d", bad)
