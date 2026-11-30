@@ -65,3 +65,17 @@ def test_process_sends_once_and_tracks(monkeypatch):
     out.clear()
     ict.process(now + timedelta(minutes=15), fetch, st, lambda e, s: {}, out.append)
     assert not out
+
+
+def test_updates_fill_expired_and_escaped():
+    base = {"side": 1, "entry": 99.6, "stop": 98.5, "target1": 101.8, "ready_at": "04:30"}
+    a = dict(base)
+    assert ict.evaluate(a, TODAY + [b(4, 45, 100.9, 101.0, 99.55, 99.8)]) is None and a["fill_at"] == "04:45:00"
+    a = dict(base)
+    assert ict.evaluate(a, TODAY + [b(4, 45, 100.9, 102.0, 100.5, 101.9)])["result"] == "scappato senza ritorno"
+    a = dict(base)
+    assert ict.evaluate(a, TODAY + [b(12, 15, 100.9, 101.0, 100.5, 100.8)])["result"] == "non entrato"
+    msg = messages.ict_update("Oro", 2, {**base, "day": "2026-12-01", "fill_at": "10:00:00", "last_price": 99.9}, "fill")
+    assert "ingresso SCATTATO alle 16:00" in msg and "NON entrare adesso" in msg
+    assert "Cancella l'ordine" in messages.ict_update("Oro", 2, base, "expired")
+    assert "il treno è passato" in messages.ict_update("Oro", 2, base, "escaped")
