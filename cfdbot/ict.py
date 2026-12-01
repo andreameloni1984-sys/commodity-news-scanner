@@ -27,6 +27,7 @@ NY = ZoneInfo("America/New_York")
 START, LAST_ENTRY, END = time(3, 0), time(12, 0), time(16, 0)
 BAR_MIN = 15
 MAX_DELAY = timedelta(minutes=60)
+MAX_SWEEP_TO_MSS = timedelta(hours=2)   # il cambio di struttura deve arrivare entro 2 ore dalla presa di liquidità
 
 # chiave → (nome, simbolo dati intraday, nome CFD Trading 212, decimali, spread in punti)
 MARKETS = {
@@ -73,7 +74,10 @@ def find_setup(prev: list, bars: list, side: int) -> dict | None:
     ref = max(b[2] for b in bars[sweep - 3:sweep]) if side > 0 else min(b[3] for b in bars[sweep - 3:sweep])
     extreme = bars[sweep][3] if side > 0 else bars[sweep][2]
     mss = None
+    deadline = datetime.combine(datetime(2000, 1, 3), bars[sweep][0]) + MAX_SWEEP_TO_MSS
     for i in range(sweep, len(bars)):
+        if datetime.combine(datetime(2000, 1, 3), bars[i][0]) > deadline:
+            break   # troppo tempo dopo la presa di liquidità: nel video i due passaggi sono vicini
         extreme = min(extreme, bars[i][3]) if side > 0 else max(extreme, bars[i][2])
         if (bars[i][4] > ref) if side > 0 else (bars[i][4] < ref):
             mss = i
@@ -112,10 +116,17 @@ def smt_note(key: str, side: int, day, days_by: dict) -> str:
     if all(took.values()) or not any(took.values()):
         return ""
     labels = {"sp500": "S&P 500", "nasdaq": "Nasdaq", "dow": "Dow"}
-    strong = ", ".join(labels[k] for k, v in took.items() if not v)
-    weak = ", ".join(labels[k] for k, v in took.items() if v)
+    strong_keys = [k for k, v in took.items() if not v]
+    weak_keys = [k for k, v in took.items() if v]
+    def names(keys):
+        n = [labels[k] for k in keys]
+        return n[0] if len(n) == 1 else ", ".join(n[:-1]) + " e " + n[-1]
+    verb = "ha" if len(weak_keys) == 1 else "hanno"
     what = "nuovo minimo" if side > 0 else "nuovo massimo"
-    return f"✅ Divergenza SMT: {weak} ha fatto il {what}, {strong} no (il video consiglia di operare {strong})"
+    head = f"Divergenza SMT: {names(weak_keys)} {verb} fatto il {what}, {names(strong_keys)} no"
+    if key in strong_keys:
+        return f"✅ {head}: è l'indice che il video consiglia di operare"
+    return f"⚠️ {head}: il video consiglia di operare {names(strong_keys)}, non questo indice (setup più debole)"
 
 
 def evaluate(alert: dict, bars: list) -> dict | None:
@@ -178,10 +189,14 @@ def news_note(day, mss_at: str, calendar: list) -> str:
         t = _when(e)
         # qualsiasi dato USA, anche di impatto basso: basta poco per creare una rottura "da notizia"
         if t and e.get("country") == "USD" and "speaks" not in str(e.get("title", "")).lower() and lo <= t <= hi:
-            hits.append(f"«{e.get('title', '')}» ({t.astimezone(ZoneInfo('Europe/Rome')):%H:%M})")
+            rank = {"High": 0, "Medium": 1}.get(e.get("impact"), 2)
+            hits.append((rank, t, f"«{e.get('title', '')}» ({t.astimezone(ZoneInfo('Europe/Rome')):%H:%M})"))
     if not hits:
         return ""
-    return ("⚠️ La rottura è avvenuta all'uscita di " + ", ".join(hits)
+    hits.sort(key=lambda h: (h[0], h[1]))
+    shown = [h[2] for h in hits[:3]]
+    more = f" e altri {len(hits) - 3} dati" if len(hits) > 3 else ""
+    return ("⚠️ La rottura è avvenuta all'uscita di " + ", ".join(shown) + more
             + ": possibile movimento da notizia, non da accumulo")
 
 
