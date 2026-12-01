@@ -128,3 +128,35 @@ def test_news_and_trend_notes():
          "news": note}
     text = messages.ict_signal("Oro", "Gold", 2, a)
     assert "Contro il trend giornaliero" in text and "Chicago PMI" in text
+
+
+def test_smt_wording_and_wrong_index_warning():
+    day = datetime(2026, 12, 1).date()
+    prev = day - timedelta(days=1)
+    hi = [b(10, 0, 100, 101, 99, 100)]
+    took = [b(10, 0, 100, 102, 99, 101)]       # sopra il massimo di ieri (101)
+    held = [b(10, 0, 100, 100.8, 99, 100)]
+    days = {"sp500": {prev: hi, day: took}, "nasdaq": {prev: hi, day: took}, "dow": {prev: hi, day: held}}
+    note = ict.smt_note("nasdaq", -1, day, days)
+    assert note.startswith("⚠️ Divergenza SMT: S&P 500 e Nasdaq hanno fatto il nuovo massimo, Dow no")
+    assert "il video consiglia di operare Dow" in note
+    days2 = {"sp500": {prev: hi, day: held}, "nasdaq": {prev: hi, day: took}, "dow": {prev: hi, day: held}}
+    assert ict.smt_note("sp500", -1, day, days2).startswith("✅ Divergenza SMT: Nasdaq ha fatto")
+
+
+def test_news_note_shows_at_most_three_most_important():
+    day = datetime(2026, 12, 1).date()
+    cal = [{"title": t, "country": "USD", "impact": imp, "date": f"2026-12-01T10:0{i}:00-05:00"}
+           for i, (t, imp) in enumerate([("Omdia Vehicle Sales", "Low"), ("ISM Manufacturing PMI", "Medium"),
+                                          ("JOLTS", "Medium"), ("Construction Spending", "Low"), ("RCM/TIPP", "Low")])]
+    note = ict.news_note(day, "10:00", cal)
+    assert "ISM Manufacturing PMI" in note and "JOLTS" in note and "e altri 2 dati" in note
+    assert "Omdia" not in note or note.count("«") == 3
+
+
+def test_structure_shift_must_come_within_two_hours():
+    late = [b(3, 0, 100, 100.4, 99.8, 100.0), b(3, 15, 100, 100.3, 99.6, 99.7), b(3, 30, 99.7, 100.2, 99.5, 99.6),
+            b(3, 45, 99.6, 99.7, 98.6, 98.8)] + [b(4 + k // 4, (k % 4) * 15, 99, 99.4, 98.9, 99.2) for k in range(9)] \
+           + [b(6, 15, 99.3, 100.6, 99.3, 100.5), b(6, 30, 100.5, 101.0, 99.6, 100.9)]
+    assert ict.find_setup(PREV, late, 1) is None
+    assert ict.find_setup(PREV, TODAY, 1) is not None
