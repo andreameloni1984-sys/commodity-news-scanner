@@ -39,7 +39,7 @@ def _config() -> tuple[float | None, float]:
 
 # EUR/USD escluso di default: nel backtest di 10 anni perde in tutte le varianti di stop/target
 # (da -4R a -8R). Si può riattivare con CFD_INSTRUMENTS=oro,wti,sp500,nasdaq,eurusd.
-DEFAULT_INSTRUMENTS = ("oro", "wti", "sp500", "nasdaq")
+DEFAULT_INSTRUMENTS = ("oro", "wti", "sp500", "nasdaq", "argento", "eni")
 
 
 def enabled_instruments() -> list[Instrument]:
@@ -56,15 +56,16 @@ def stats(st: dict) -> dict:
             "total": sum(c["r"] for c in closed)}
 
 
-def size_position(entry: float, stop: float, eurusd: float | None) -> dict:
+def size_position(entry: float, stop: float, eurusd: float | None, currency: str = "USD") -> dict:
     account, risk_pct = _config()
-    if not account or not eurusd:
+    fx = 1.0 if currency == "EUR" else eurusd
+    if not account or not fx:
         return {"risk_pct": risk_pct, "risk_eur": None, "units": None, "unit_risk_eur": None}
     risk_eur = account * risk_pct / 100
-    per_unit_eur = abs(entry - stop) / eurusd   # tutti gli strumenti sono quotati in USD
+    per_unit_eur = abs(entry - stop) / fx
     units = risk_eur / per_unit_eur
     return {"risk_pct": risk_pct, "risk_eur": round(risk_eur, 2), "units": round(units, 4),
-            "unit_risk_eur": round(per_unit_eur, 2), "notional_eur": round(units * entry / eurusd, 2)}
+            "unit_risk_eur": round(per_unit_eur, 2), "notional_eur": round(units * entry / fx, 2)}
 
 
 def _update_target(inst: Instrument, pos: dict, daily: Bars | None = None) -> None:
@@ -177,7 +178,7 @@ def new_signal(inst: Instrument, daily: Bars, now: datetime, eurusd: float | Non
         "entry": round(price, inst.decimals), "stop": round(stop, inst.decimals), "target": round(target, inst.decimals),
         "stop_dist": round(abs(price - stop), inst.decimals), "target_dist": round(abs(target - price), inst.decimals),
         "atr": setup.atr, "reasons": setup.reasons, "opened_at": now.isoformat(), "source": daily.source,
-        **size_position(price, stop, eurusd),
+        **size_position(price, stop, eurusd, inst.currency), "observation": inst.observation,
     }
     if target1 is not None:
         pos.update({"target1": round(target1, inst.decimals), "target1_dist": round(abs(target1 - price), inst.decimals)})
