@@ -124,6 +124,37 @@ def manage_open(inst: Instrument, pos: dict, daily: Bars, hourly: Bars | None, n
     return done
 
 
+TRAIL_ATR = 3.0   # stop mobile: segue il prezzo a 3 ATR (test 10 anni: +51R contro +41R del take profit a 2 ATR)
+
+
+def trail_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> float | None:
+    """Risultato in R se si fosse usato lo STOP MOBILE invece del take profit fisso (stesso ingresso,
+    stesso stop iniziale, uscita al massimo dopo 5 giorni). None finché l'operazione virtuale è aperta."""
+    if not hourly or not pos.get("atr"):
+        return None
+    entry_t = datetime.fromisoformat(pos["opened_at"])
+    s = 1 if pos["direction"] == "LONG" else -1
+    risk = abs(pos["entry"] - pos["stop"])
+    stop, best = pos["stop"], pos["entry"]
+    bars = completed_daily(daily, now)
+    after = [(t, c) for t, c in zip(bars.time, bars.close) if t.date() > entry_t.date()]
+    end_t = after[strategy.MAX_DAYS - 1][0] + timedelta(days=1) if len(after) >= strategy.MAX_DAYS else None
+    for t, hi, lo in zip(hourly.time, hourly.high, hourly.low):
+        if t < entry_t - timedelta(hours=1):
+            continue
+        if end_t and t >= end_t:
+            break
+        if (lo <= stop) if s > 0 else (hi >= stop):
+            return round((stop - pos["entry"]) * s / risk, 2)
+        best = max(best, hi) if s > 0 else min(best, lo)
+        trail = best - s * TRAIL_ATR * pos["atr"]
+        if (trail - stop) * s > 0:
+            stop = trail
+    if end_t:
+        return round((after[strategy.MAX_DAYS - 1][1] - pos["entry"]) * s / risk, 2)
+    return None
+
+
 def new_signal(inst: Instrument, daily: Bars, now: datetime, eurusd: float | None) -> tuple[dict | None, str]:
     bars = completed_daily(daily, now)
     setup = strategy.evaluate(bars)
@@ -230,11 +261,19 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
                             lambda entry, stop: size_position(entry, stop, eurusd), emit)
 
         pos = st["open"].get(inst.key)
-        if pos:
+        pending = [c for c in st["closed"] if c.get("key") == inst.key and c.get("trail_pending")]
+        hourly = None
+        if pos or pending:
             try:
                 hourly = fetcher(inst.yahoo, range_="1mo", interval="1h")
             except DataError:
                 hourly = None
+        for c in pending:   # stop mobile ancora "aperto" dopo che il take profit fisso ha chiuso
+            r_trail = trail_result(c, daily, hourly, now)
+            if r_trail is not None:
+                c["r_trail"] = r_trail
+                c.pop("trail_pending", None)
+        if pos:
             done = manage_open(inst, pos, daily, hourly, now)
             if pos.get("tp1_hit_at") and not pos.get("tp1_notified"):
                 pos["tp1_notified"] = True
@@ -243,6 +282,11 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
                     emit(messages.target1_hit(inst, pos))
             if done:
                 done["tp1_notified"] = pos.get("tp1_notified", False)
+                r_trail = trail_result(done, daily, hourly, now)
+                if r_trail is None:
+                    done["trail_pending"] = True
+                else:
+                    done["r_trail"] = r_trail
                 st["open"].pop(inst.key)
                 st["closed"].append(done)
                 emit(messages.closed(inst, done, stats(st)))
