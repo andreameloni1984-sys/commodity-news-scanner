@@ -19,7 +19,7 @@ SMALL_UNITS = 0.1
 
 
 # Leva massima dei CFD per i clienti al dettaglio in Europa (ESMA): margine = valore / leva
-LEVERAGE = {"oro": 20, "wti": 10, "sp500": 20, "nasdaq": 20, "eurusd": 30}
+LEVERAGE = {"oro": 20, "wti": 10, "sp500": 20, "nasdaq": 20, "eurusd": 30, "argento": 10, "eni": 5}
 
 
 def sizing_lines(pos: dict) -> list[str]:
@@ -81,8 +81,12 @@ def new_signal(inst: Instrument, pos: dict) -> str:
         "",
         ("⚠️ Questi sono prezzi del FUTURE: su Trading 212 il CFD può valere diverso (l'oro spot di solito "
          "20-40 $ più basso). Entra al prezzo che vedi e usa le DISTANZE di stop e take profit indicate sopra."
-         if inst.key in ("oro", "wti") and pos.get("source", "yahoo") == "yahoo" else
+         if inst.key in ("oro", "wti", "argento") and pos.get("source", "yahoo") == "yahoo" else
          "Se il prezzo su Trading 212 è diverso, mantieni le stesse distanze di stop e take profit."),
+        *(["🔬 IN OSSERVAZIONE: strumento aggiunto dopo il test su 59 mercati, il pagellino lo misura a parte."]
+          if getattr(inst, "observation", False) else []),
+        *(["Prezzi in euro (Borsa Italiana): si opera solo negli orari di Piazza Affari, 9:00-17:30."]
+          if inst.currency == "EUR" else []),
         FOOTER,
     ]
     return "\n".join(lines)

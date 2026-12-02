@@ -39,6 +39,9 @@ def build(st: dict, now: datetime) -> str:
     for key, rows in sorted(by_inst.items()):
         name = BY_KEY[key].name if key in BY_KEY else key
         lines.append(f"• {name}: {_line(rows)}")
+    obs = [c for c in closed if c.get("observation")]
+    if obs:
+        lines.append(f"• 🔬 Argento ed Eni (in osservazione): {_line(obs)}")
     verdicts: dict[str, list[dict]] = {}
     for c in closed:
         v = (c.get("sputnik") or {}).get("trump")

@@ -131,7 +131,7 @@ def test_signal_message_includes_sputnik_context(monkeypatch):
 def test_eurusd_excluded_by_default(monkeypatch):
     monkeypatch.delenv("CFD_INSTRUMENTS", raising=False)
     keys = [i.key for i in main.enabled_instruments()]
-    assert keys == ["oro", "wti", "sp500", "nasdaq"]
+    assert keys == ["oro", "wti", "sp500", "nasdaq", "argento", "eni"]
     monkeypatch.setenv("CFD_INSTRUMENTS", "oro,eurusd")
     assert [i.key for i in main.enabled_instruments()] == ["oro", "eurusd"]
 
@@ -364,3 +364,21 @@ def test_trail_pending_after_fixed_target_and_report():
     c = st["closed"][0]
     assert "trail_pending" not in c and c["r_trail"] > 0
     assert "Stop mobile (3 ATR)" in report_card.build(st, opened + timedelta(days=1))
+
+
+def test_silver_and_eni_enabled_with_eur_sizing(monkeypatch):
+    from cfdbot.main import size_position, enabled_instruments
+    from cfdbot.messages import new_signal
+    monkeypatch.delenv("CFD_INSTRUMENTS", raising=False)
+    keys = [i.key for i in enabled_instruments()]
+    assert "argento" in keys and "eni" in keys and "eurusd" not in keys
+    monkeypatch.setenv("ACCOUNT_SIZE", "1000"); monkeypatch.setenv("RISK_PCT", "2")
+    eur = size_position(20.0, 19.0, 1.10, "EUR")          # Eni: niente cambio
+    assert eur["risk_eur"] == 20.0 and eur["units"] == 20.0 and eur["notional_eur"] == 400.0
+    usd = size_position(40.0, 39.0, 1.25)                  # argento in dollari
+    assert usd["units"] == 25.0
+    eni = BY_KEY["eni"]
+    pos = {**open_position(entry=20.0, stop=19.0, target=22.0, opened=bars_from([1.0]).time[0]),
+           "key": "eni", "stop_dist": 1.0, "target_dist": 2.0, **eur}
+    text = new_signal(eni, pos)
+    assert "IN OSSERVAZIONE" in text and "Piazza Affari" in text and "margine" in text
