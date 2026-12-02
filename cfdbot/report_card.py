@@ -54,6 +54,11 @@ def build(st: dict, now: datetime) -> str:
         lines += ["", "Take profit 1 (prudente) contro take profit 2 (del bot), sugli stessi segnali:",
                   f"• TP1: totale {sum(c['r_tp1'] for c in both):+.1f}R · "
                   f"TP2: totale {sum(c['r'] for c in both):+.1f}R ({len(both)} segnali)"]
+    tr = [c for c in closed if "r_trail" in c]
+    if tr:
+        lines += ["", "Stop mobile (3 ATR) contro take profit fisso (2 ATR), sugli stessi segnali:",
+                  f"• Stop mobile: totale {sum(c['r_trail'] for c in tr):+.1f}R · "
+                  f"Take profit fisso: totale {sum(c['r'] for c in tr):+.1f}R ({len(tr)} segnali)"]
     rb = st.get("rebound") or {}
     rb_closed = rb.get("closed") or []
     if rb_closed or rb.get("open"):

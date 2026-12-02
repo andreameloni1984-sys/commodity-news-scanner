@@ -335,3 +335,32 @@ def test_twelvedata_gold_parsing(monkeypatch):
     import pytest
     with pytest.raises(data.DataError):
         data._twelvedata("GC=F", "5d", "1d", bad)
+
+
+def test_trailing_stop_shadow_result():
+    daily = bars_from([100.0] * 250)
+    opened = daily.time[-1]
+    pos = {**open_position(opened=opened), "atr": 2.0}       # LONG da 100, stop 97, trail a 6 punti
+    up = bars_from([100, 104, 108, 112, 109, 105], start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    # massimo 112.0*1.0 → stop mobile 106; poi scende a 105 → uscita a 106 = +2R
+    up.high = [100, 104, 108, 112, 109, 105]; up.low = [100, 104, 108, 112, 109, 105]
+    assert main.trail_result(pos, daily, up, opened + timedelta(hours=8)) == 2.0
+    flat = bars_from([100.5] * 3, start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    assert main.trail_result(pos, daily, flat, opened + timedelta(hours=5)) is None   # ancora aperta
+
+
+def test_trail_pending_after_fixed_target_and_report():
+    from cfdbot import report_card
+    daily = bars_from([100.0] * 250)
+    opened = daily.time[-1]
+    hourly = bars_from([100, 103, 107], start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    st = state.empty()
+    st["open"]["oro"] = {**open_position(opened=opened), "atr": 2.0}
+    st = main.run(now=opened + timedelta(hours=5), fetcher=make_fetcher(daily, hourly), sender=lambda t: True, st=st)
+    c = st["closed"][0]
+    assert c["exit_reason"] == "target" and c.get("trail_pending")
+    down = bars_from([100, 103, 107, 110, 103], start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    st = main.run(now=opened + timedelta(hours=7), fetcher=make_fetcher(daily, down), sender=lambda t: True, st=st)
+    c = st["closed"][0]
+    assert "trail_pending" not in c and c["r_trail"] > 0
+    assert "Stop mobile (3 ATR)" in report_card.build(st, opened + timedelta(days=1))
