@@ -26,6 +26,9 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     # Eni +17R su 104 (+13/+5). In osservazione: su 59 strumenti qualche promosso può essere fortuna.
     Instrument("argento", "Argento", "SI=F", "Silver", 0.03, 3, observation=True),
     Instrument("eni", "Eni", "ENI.MI", "Eni", 0.012, 3, currency="EUR", observation=True),
+    # Brent: +17R su 97 operazioni (+4/+13). Si muove quasi come il WTI: se arrivano due segnali
+    # uguali, aprirne uno solo.
+    Instrument("brent", "Petrolio Brent", "BZ=F", "Oil (Brent)", 0.03, 2, observation=True),
 )
 
 BY_KEY = {i.key: i for i in INSTRUMENTS}

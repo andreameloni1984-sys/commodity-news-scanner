@@ -1,0 +1,33 @@
+name: Gagarin - comandi Telegram (analizza)
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # ogni 5 minuti; ogni giro ascolta per 4 minuti
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gagarin-listen
+  cancel-in-progress: false
+
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+      TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
+      ACCOUNT_SIZE: ${{ vars.ACCOUNT_SIZE }}
+      RISK_PCT: ${{ vars.RISK_PCT }}
+      LISTEN_SECONDS: "240"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Risponde ai comandi «analizza …»
+        run: python -m cfdbot.listen

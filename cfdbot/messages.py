@@ -19,7 +19,7 @@ SMALL_UNITS = 0.1
 
 
 # Leva massima dei CFD per i clienti al dettaglio in Europa (ESMA): margine = valore / leva
-LEVERAGE = {"oro": 20, "wti": 10, "sp500": 20, "nasdaq": 20, "eurusd": 30, "argento": 10, "eni": 5}
+LEVERAGE = {"oro": 20, "wti": 10, "sp500": 20, "nasdaq": 20, "eurusd": 30, "argento": 10, "eni": 5, "brent": 10}
 
 
 def sizing_lines(pos: dict) -> list[str]:
