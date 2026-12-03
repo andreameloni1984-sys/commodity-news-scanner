@@ -34,6 +34,19 @@ def _api(method: str, **params) -> dict:
     return r.json()
 
 
+def _log_webhook() -> None:
+    """Diagnosi del 409: dice solo a quale dominio punta il webhook (mai l'indirizzo completo)."""
+    try:
+        info = _api("getWebhookInfo").get("result", {})
+    except (RuntimeError, requests.RequestException) as exc:
+        log.warning("getWebhookInfo non disponibile: %s", type(exc).__name__)
+        return
+    from urllib.parse import urlsplit
+    log.warning("Webhook attivo verso %s · messaggi in attesa %s · ultimo errore: %s",
+                urlsplit(info.get("url", "")).hostname or "(nessuno)", info.get("pending_update_count"),
+                info.get("last_error_message") or "nessuno")
+
+
 def _num(name: str) -> float | None:
     try:
         v = float(os.getenv(name, "").replace(",", "."))
@@ -82,6 +95,7 @@ def run(listen_seconds: int, poll_timeout: int = 25) -> int:
             updates = _api("getUpdates", **params).get("result", [])
         except RuntimeError as exc:
             log.warning("Ascolto non possibile: %s", exc)
+            _log_webhook()
             return 0
         except requests.RequestException as exc:
             log.warning("Telegram non risponde: %s", type(exc).__name__)
