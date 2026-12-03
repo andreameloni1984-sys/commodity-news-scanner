@@ -22,6 +22,8 @@ from .data import DataError, fetch
 
 log = logging.getLogger("cfdbot.listen")
 MAX_AGE = timedelta(minutes=30)
+# Vecchio servizio Render sospeso il 3/12/2026: il suo webhook rubava i comandi. Solo questo viene scollegato.
+OLD_WEBHOOK_HOSTS = {"soyuz-gagarin-telegram-v2.onrender.com", "soyuz-gagarin-telegram.onrender.com"}
 
 
 def _api(method: str, **params) -> dict:
@@ -34,17 +36,26 @@ def _api(method: str, **params) -> dict:
     return r.json()
 
 
-def _log_webhook() -> None:
-    """Diagnosi del 409: dice solo a quale dominio punta il webhook (mai l'indirizzo completo)."""
+def _log_webhook() -> bool:
+    """Diagnosi del 409 (solo il dominio, mai l'indirizzo completo). Scollega il webhook se è il vecchio
+    servizio Render; restituisce True se l'ascolto può ripartire."""
     try:
         info = _api("getWebhookInfo").get("result", {})
     except (RuntimeError, requests.RequestException) as exc:
         log.warning("getWebhookInfo non disponibile: %s", type(exc).__name__)
-        return
+        return False
     from urllib.parse import urlsplit
+    host = urlsplit(info.get("url", "")).hostname or ""
     log.warning("Webhook attivo verso %s · messaggi in attesa %s · ultimo errore: %s",
-                urlsplit(info.get("url", "")).hostname or "(nessuno)", info.get("pending_update_count"),
-                info.get("last_error_message") or "nessuno")
+                host or "(nessuno)", info.get("pending_update_count"), info.get("last_error_message") or "nessuno")
+    if host in OLD_WEBHOOK_HOSTS:
+        try:
+            _api("deleteWebhook", drop_pending_updates=False)
+            log.warning("Webhook del vecchio servizio Render scollegato: ora i comandi arrivano qui")
+            return True
+        except (RuntimeError, requests.RequestException) as exc:
+            log.warning("deleteWebhook fallito: %s", type(exc).__name__)
+    return False
 
 
 def _num(name: str) -> float | None:
@@ -95,7 +106,8 @@ def run(listen_seconds: int, poll_timeout: int = 25) -> int:
             updates = _api("getUpdates", **params).get("result", [])
         except RuntimeError as exc:
             log.warning("Ascolto non possibile: %s", exc)
-            _log_webhook()
+            if _log_webhook():
+                continue
             return 0
         except requests.RequestException as exc:
             log.warning("Telegram non risponde: %s", type(exc).__name__)
