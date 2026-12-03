@@ -59,3 +59,23 @@ def test_listener_replies_only_to_own_chat_and_recent_messages():
     sent = []
     assert listen.handle_updates(updates, "42", now, sent.append) == 1
     assert len(sent) == 1 and "analizza oro" in sent[0]
+
+
+def test_ranking_orders_signals_then_nearest_trend_then_flat():
+    up = uptrend_then_breakout()                       # segnale LONG
+    trend_only = [100 * 1.002 ** i for i in range(240)] + [100 * 1.002 ** 239 * (1 - 0.003 * i) for i in range(1, 21)]
+    flat = [100 + (i % 2) for i in range(260)]
+    series = {"GC=F": up, "CL=F": flat}
+
+    def fetch(symbol, **_):
+        closes = series.get(symbol, trend_only)
+        if symbol == "^NDX":
+            raise DataError("x")
+        return bars_from(closes, symbol=symbol, start=NOW - timedelta(days=len(closes)))
+    text = analyze.answer("/classifica", now=NOW, fetcher=fetch)
+    lines = text.splitlines()
+    assert lines[0].startswith("🏆 CLASSIFICA GAGARIN")
+    assert lines[2].startswith("1. 🟢 Oro — SEGNALE LONG")
+    assert "⚪ Petrolio WTI — laterale" in text and "❔ Nasdaq 100 — dati non disponibili" in text
+    assert text.index("Petrolio WTI") > text.index("1. ")
+    assert analyze.is_command("classifica") and "classifica" in analyze.help_text()

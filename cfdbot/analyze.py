@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Callable
 
 from . import strategy
@@ -53,9 +54,17 @@ LEVERAGE = {"oro": 20, "sp500": 20, "nasdaq": 20, "dax": 20, "ftsemib": 20, "dow
 _TICKER = re.compile(r"^[A-Za-z0-9.\-=^]{1,12}$")
 
 
-def is_command(text: str) -> bool:
+RANKING_WORDS = {"classifica", "ranking", "classifica?"}
+RANKED = ("oro", "wti", "brent", "sp500", "nasdaq", "argento", "eni", "bitcoin", "ethereum")
+
+
+def _first_word(text: str) -> str:
     words = (text or "").strip().lower().split()
-    return bool(words) and words[0].lstrip("/").split("@")[0] in {"analizza", "analisi", "analyze"}
+    return words[0].lstrip("/").split("@")[0] if words else ""
+
+
+def is_command(text: str) -> bool:
+    return _first_word(text) in {"analizza", "analisi", "analyze"} | RANKING_WORDS
 
 
 def resolve(name: str) -> tuple[str, str, int, str, str] | None:
@@ -73,7 +82,8 @@ def help_text() -> str:
     return ("📊 Scrivi «analizza» e il nome dello strumento, per esempio:\n"
             "analizza oro · analizza wti · analizza sp500 · analizza nasdaq · analizza bitcoin\n"
             "analizza argento · analizza brent · analizza eni\n"
-            "Funziona anche con un simbolo di borsa: analizza NVDA, analizza ENEL.MI")
+            "Funziona anche con un simbolo di borsa: analizza NVDA, analizza ENEL.MI\n"
+            "🏆 «classifica»: tutti gli strumenti di Gagarin, dal più vicino a un segnale al più lontano")
 
 
 def _key_of(symbol: str) -> str:
@@ -131,14 +141,59 @@ def analyze(name: str, now: datetime | None = None, fetcher: Callable[..., Bars]
     return "\n".join(lines)
 
 
+def _rank_row(key: str, now: datetime, fetcher: Callable[..., Bars]) -> tuple[tuple, str]:
+    symbol, label, d, _cur, _status = CATALOG[key]
+    try:
+        daily = fetcher(symbol, range_="2y", interval="1d")
+    except DataError:
+        return (9, 0), f"❔ {label} — dati non disponibili"
+    bars = completed_daily(daily, now)
+    price = daily.last_price
+    if len(bars) < strategy.MIN_BARS or not price:
+        return (9, 0), f"❔ {label} — storico troppo corto"
+    t = strategy.trend(bars)
+    atr = strategy.ind.atr(bars.high, bars.low, bars.close)
+    setup = strategy.evaluate(bars)
+    if setup:
+        icon = "🟢" if setup.direction == "LONG" else "🔴"
+        return (0, 0), f"{icon} {label} — SEGNALE {setup.direction} oggi (scrivi «analizza {key}»)"
+    if not t or not atr:
+        return (8, 0), f"⚪ {label} — laterale: niente da fare"
+    level = max(bars.high[-20:]) if t > 0 else min(bars.low[-20:])
+    gap = max(0.0, (level - price) / atr if t > 0 else (price - level) / atr)
+    icon, word = ("🟢", "rialzo") if t > 0 else ("🔴", "ribasso")
+    where = "sopra" if t > 0 else "sotto"
+    if gap == 0:
+        return (1, 0), f"{icon} {label} — {word}, già {where} {f(level, d)}: la rottura va confermata dalla chiusura"
+    return (2, gap), (f"{icon} {label} — {word}, manca {f(gap, 1)} ATR alla rottura "
+                      f"({f(level, d)})")
+
+
+def ranking(now: datetime | None = None, fetcher: Callable[..., Bars] = fetch) -> str:
+    """Classifica degli strumenti per vicinanza a un segnale di Gagarin (non per probabilità)."""
+    now = now or datetime.now(timezone.utc)
+    rows = sorted((_rank_row(k, now, fetcher) for k in RANKED), key=lambda r: r[0])
+    rome = now.astimezone(ZoneInfo("Europe/Rome"))
+    active = [text for (group, _), text in rows if group < 8]
+    flat = [text for (group, _), text in rows if group >= 8]
+    lines = [f"🏆 CLASSIFICA GAGARIN — {rome:%H:%M}", ""]
+    lines += [f"{i}. {text}" for i, text in enumerate(active, 1)]
+    lines += flat
+    lines += ["", "Ordine: prima i segnali di oggi, poi i trend più vicini alla rottura dei massimi/minimi a 20 giorni.",
+              "1 ATR = il movimento medio di una giornata. Non è una previsione."]
+    return "\n".join(lines)
+
+
 def answer(text: str, **kw) -> str | None:
     """Risposta a un messaggio Telegram, oppure None se non è un comando di analisi."""
     if not is_command(text):
         return None
+    if _first_word(text) in RANKING_WORDS:
+        return ranking(now=kw.get("now"), fetcher=kw.get("fetcher", fetch))
     rest = text.strip().split(None, 1)
     if len(rest) < 2:
         return help_text()
     return analyze(rest[1], **kw)
 
 
-__all__ = ["answer", "analyze", "is_command", "resolve", "help_text"]
+__all__ = ["answer", "analyze", "ranking", "is_command", "resolve", "help_text"]
