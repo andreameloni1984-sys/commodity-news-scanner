@@ -39,7 +39,7 @@ def _config() -> tuple[float | None, float]:
 
 # EUR/USD escluso di default: nel backtest di 10 anni perde in tutte le varianti di stop/target
 # (da -4R a -8R). Si può riattivare con CFD_INSTRUMENTS=oro,wti,sp500,nasdaq,eurusd.
-DEFAULT_INSTRUMENTS = ("oro", "wti", "sp500", "nasdaq", "argento", "eni")
+DEFAULT_INSTRUMENTS = ("oro", "wti", "sp500", "nasdaq", "argento", "eni", "brent")
 
 
 def enabled_instruments() -> list[Instrument]:

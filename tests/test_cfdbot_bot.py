@@ -131,7 +131,7 @@ def test_signal_message_includes_sputnik_context(monkeypatch):
 def test_eurusd_excluded_by_default(monkeypatch):
     monkeypatch.delenv("CFD_INSTRUMENTS", raising=False)
     keys = [i.key for i in main.enabled_instruments()]
-    assert keys == ["oro", "wti", "sp500", "nasdaq", "argento", "eni"]
+    assert keys == ["oro", "wti", "sp500", "nasdaq", "argento", "eni", "brent"]
     monkeypatch.setenv("CFD_INSTRUMENTS", "oro,eurusd")
     assert [i.key for i in main.enabled_instruments()] == ["oro", "eurusd"]
 
