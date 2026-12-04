@@ -197,6 +197,18 @@ def test_breakout_after_the_window_opens_long_with_stop_and_target_once():
     assert not any("APERTURA" in m for m in sent)
 
 
+def test_error_in_the_entry_rule_does_not_stop_the_morning_brief(monkeypatch):
+    sent = []
+
+    def broken(*args, **kwargs):
+        raise ValueError("dati non validi")
+
+    monkeypatch.setattr(briefing, "entry_lines", broken)
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9), calendar_fetcher=lambda: [OIL],
+                 context_fetcher=lambda: None, send=lambda t: sent.append(t) or True, st={})
+    assert any("BOLLETTINO" in t for t in sent)
+
+
 def test_no_breakout_inside_the_range_or_with_a_position_already_open():
     sent = []
     kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,

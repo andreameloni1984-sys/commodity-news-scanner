@@ -420,7 +420,10 @@ def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher
         if t + AVOID <= now <= t + ENTRY_AFTER:
             phase.setdefault(t, []).append(e)
     for t, es in sorted(phase.items()):
-        out += entry_lines(t, es, now, fetcher, open_pos, entries)
+        try:
+            out += entry_lines(t, es, now, fetcher, open_pos, entries)
+        except Exception as exc:  # noqa: BLE001 — l'apertura in osservazione non deve fermare il bollettino
+            log.warning("Apertura non calcolata: %s", type(exc).__name__)
     st["entries"] = {k: v for k, v in entries.items() if v >= (now - timedelta(days=3)).isoformat()}
     for text in out:
         if dry_run:
