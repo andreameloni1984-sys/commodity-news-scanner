@@ -47,6 +47,8 @@ AVOID = timedelta(minutes=15)
 WARN_MEDIUM = timedelta(minutes=30)
 AVOID_MEDIUM = timedelta(minutes=5)
 ENTRY_AFTER = timedelta(hours=2)    # l'apertura dopo il dato vale per 2 ore
+ENTRY_OBSERVATION = ("🔬 IN OSSERVAZIONE: regola nuova, non ancora provata. Il pagellino non la misura ancora: "
+                     "questo è solo un avviso, non un ordine.")
 MAX_CHASE_ATR = 1.0                 # come i segnali CFD: se il prezzo è già scappato, niente apertura
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
 # Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
@@ -380,6 +382,7 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
             f"({_num(strategy.TARGET_ATR, 0)} ATR), come i segnali CFD.",
             f"Il segnale non vale più se il prezzo torna {'sotto' if direction == 'LONG' else 'sopra'} {_num(level, d)}.",
             "Regola di rottura, non una previsione sulla direzione del dato.",
+            ENTRY_OBSERVATION,
         ]))
     return out
 

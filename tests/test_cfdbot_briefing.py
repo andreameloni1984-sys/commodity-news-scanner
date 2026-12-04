@@ -191,6 +191,7 @@ def test_breakout_after_the_window_opens_long_with_stop_and_target_once():
     stop = float(re.search(r"Stop loss ([\d,]+)", entries[0]).group(1).replace(",", "."))
     target = float(re.search(r"take profit ([\d,]+)", entries[0]).group(1).replace(",", "."))
     assert stop < 80.9 < target
+    assert "🔬 IN OSSERVAZIONE" in entries[0] and "non un ordine" in entries[0]
     sent.clear()
     briefing.run(OIL_T + timedelta(minutes=70), fetcher=market(OIL_T, 81.2), **kwargs)
     assert not any("APERTURA" in m for m in sent)
