@@ -9,8 +9,12 @@
   (da Sputnik) e le posizioni CFD aperte del bot.
 * Zona pericolosa: 30 minuti prima di ogni dato ad alto impatto, un avviso con gli
   strumenti coinvolti e la finestra da evitare (15 minuti prima e dopo).
-* Avviso leggero 🟡: 15 minuti prima dei dati di importanza media (PMI, fiducia, case…).
+* Avviso leggero 🟡: 30 minuti prima dei dati di importanza media (PMI, fiducia, case…).
 * Valute seguite: USD, EUR, JPY, AUD, CNY e GBP. I dati non USD portano la sigla in parentesi, es. [EUR].
+* Posizioni aperte: l'avviso dice fin quando chiudere (o proteggere) quella del bot sullo strumento coinvolto.
+* Apertura: dopo il dato, se il prezzo rompe il massimo o il minimo dei 15 minuti successivi, un avviso con
+  prezzo, stop loss (1,5 ATR) e take profit (2 ATR), come i segnali CFD. Vale per 2 ore. È una regola di
+  rottura, non una previsione sulla direzione del dato.
 
 Nessuna direzione combinata e nessuna probabilità: solo i fatti ordinati. La previsione
 combinata arriverà quando il pagellino avrà misurato quanto vale ogni fattore.
@@ -28,9 +32,10 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from . import indicators as ind
 from . import notify, sputnik_context, strategy
 from . import state as state_mod
-from .data import DataError, completed_daily, fetch
+from .data import Bars, DataError, completed_daily, fetch
 from .instruments import BY_KEY
 
 log = logging.getLogger("cfdbot.briefing")
@@ -39,8 +44,10 @@ CALENDAR_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 BRIEF_AT = time(8, 30)
 WARN_BEFORE = timedelta(minutes=30)
 AVOID = timedelta(minutes=15)
-WARN_MEDIUM = timedelta(minutes=15)
+WARN_MEDIUM = timedelta(minutes=30)
 AVOID_MEDIUM = timedelta(minutes=5)
+ENTRY_AFTER = timedelta(hours=2)    # l'apertura dopo il dato vale per 2 ore
+MAX_CHASE_ATR = 1.0                 # come i segnali CFD: se il prezzo è già scappato, niente apertura
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
 # Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
 CURRENCIES = ("USD", "EUR", "JPY", "AUD", "CNY", "GBP")
@@ -249,7 +256,7 @@ def morning_brief(now: datetime, calendar: list[dict], fetcher: Callable, ctx: d
         if windows:
             lines.append(f"⚠️ Zone pericolose: {windows}. Meglio non aprire CFD sugli strumenti coinvolti.")
         if any(not is_major(e) for _, e in events):
-            lines.append("🟡 Dati di importanza media: possibili scatti per qualche minuto, ti avviso 15 minuti prima.")
+            lines.append("🟡 Dati di importanza media: possibili scatti per qualche minuto, ti avviso 30 minuti prima.")
     else:
         lines.append("• nessun dato ad alto impatto" + ("" if calendar else " (calendario non disponibile)"))
     lines += ["", "💵 Dollaro, tassi e petrolio (variabili che muovono oro e indici)"] + macro_lines(fetcher, calendar, now)
@@ -270,14 +277,35 @@ def _titles(es: list[dict]) -> str:
     return " · ".join(parts)
 
 
-def _names(es: list[dict]) -> str:
-    keys = []
+def _keys(es: list[dict]) -> list[str]:
+    keys: list[str] = []
     for e in es:
         keys += [k for k in affected(e["title"]) if k not in keys]
-    return ", ".join(BY_KEY[k].name for k in keys)
+    return keys
 
 
-def danger_alert(t: datetime, es, now: datetime) -> str:
+def _names(es: list[dict]) -> str:
+    return ", ".join(BY_KEY[k].name for k in _keys(es))
+
+
+def _num(x: float, d: int) -> str:
+    return f"{x:.{d}f}".replace(".", ",")
+
+
+def _open_lines(es, t: datetime, open_pos: dict) -> list[str]:
+    """Posizioni del bot sugli strumenti coinvolti: fin quando chiuderle, cioè prima della zona."""
+    lines = []
+    for k in _keys(es):
+        p = open_pos.get(k)
+        if k in BY_KEY and isinstance(p, dict) and p.get("direction") and p.get("stop") and p.get("target"):
+            d = BY_KEY[k].decimals
+            lines.append(f"📂 Posizione aperta dal bot su {BY_KEY[k].name} {p['direction']}: stop {_num(p['stop'], d)}, "
+                         f"obiettivo {_num(p['target'], d)}. Chiudila o proteggila entro "
+                         f"{(t - AVOID).astimezone(ROME):%H:%M}.")
+    return lines
+
+
+def danger_alert(t: datetime, es, now: datetime, open_pos: dict | None = None) -> str:
     es = es if isinstance(es, list) else [es]
     minutes = max(1, round((t - now).total_seconds() / 60))
     return "\n".join([
@@ -285,17 +313,75 @@ def danger_alert(t: datetime, es, now: datetime) -> str:
         f"Strumenti coinvolti: {_names(es)}.",
         f"Evita di aprire CFD dalle {(t - AVOID).astimezone(ROME):%H:%M} alle {(t + AVOID).astimezone(ROME):%H:%M}: "
         "movimenti bruschi e spread più larghi.",
+        *_open_lines(es, t, open_pos or {}),
     ])
 
 
-def medium_alert(t: datetime, es, now: datetime) -> str:
+def medium_alert(t: datetime, es, now: datetime, open_pos: dict | None = None) -> str:
     es = es if isinstance(es, list) else [es]
     minutes = max(1, round((t - now).total_seconds() / 60))
     return "\n".join([
         f"🟡 ATTENZIONE — tra {minutes} minuti ({t.astimezone(ROME):%H:%M}): {_titles(es)}",
         f"Dati di importanza media: possibili scatti su {_names(es)} "
         f"dalle {(t - AVOID_MEDIUM).astimezone(ROME):%H:%M} alle {(t + AVOID_MEDIUM).astimezone(ROME):%H:%M}.",
+        *_open_lines(es, t, open_pos or {}),
     ])
+
+
+def _window(bars: Bars, start: datetime) -> tuple[float, float] | None:
+    """Massimo e minimo delle barre dei 15 minuti dopo il dato (barre a 5 minuti)."""
+    end = start + AVOID
+    inside = [i for i, ts in enumerate(bars.time) if start <= ts < end]
+    if not inside:
+        return None
+    return max(bars.high[i] for i in inside), min(bars.low[i] for i in inside)
+
+
+def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, open_pos: dict, sent: dict) -> list[str]:
+    """Apertura dopo il dato: se il prezzo rompe il massimo (o il minimo) dei 15 minuti successivi,
+    stop e obiettivo come per i segnali CFD. Una sola volta per dato e strumento."""
+    out = []
+    for k in _keys(es):
+        key = f"{t.isoformat()}|{k}"
+        if k not in BY_KEY or key in sent or k in open_pos:   # già avvisato, oppure il bot ha già una posizione
+            continue
+        inst = BY_KEY[k]
+        try:
+            intraday = fetcher(inst.yahoo, range_="1d", interval="5m")
+            daily = fetcher(inst.yahoo, range_="2y", interval="1d")
+        except DataError:
+            continue
+        window = _window(intraday, t)
+        last, last_time = intraday.last_price, intraday.last_price_time
+        if window is None or last is None or last_time is None or last_time < t + AVOID:
+            continue
+        bars = completed_daily(daily, now)
+        atr = ind.atr(bars.high, bars.low, bars.close)
+        if not atr:
+            continue
+        hi, lo = window
+        if last > hi:
+            direction, level = "LONG", hi
+        elif last < lo:
+            direction, level = "SHORT", lo
+        else:
+            continue
+        s = 1 if direction == "LONG" else -1
+        if (last - level) * s > MAX_CHASE_ATR * atr:
+            continue   # il prezzo è già scappato via dal livello: niente apertura
+        stop, target = strategy.levels(direction, last, atr)
+        d = inst.decimals
+        sent[key] = now.isoformat()
+        names = " · ".join(f"{_tag(e)}{e['title']}" for e in es)
+        out.append("\n".join([
+            f"🟢 APERTURA {direction} — {inst.name} a {_num(last, d)}: il prezzo ha rotto il "
+            f"{'massimo' if direction == 'LONG' else 'minimo'} dei 15 minuti dopo {t.astimezone(ROME):%H:%M} ({names}).",
+            f"Stop loss {_num(stop, d)} ({_num(strategy.STOP_ATR, 1)} ATR) · take profit {_num(target, d)} "
+            f"({_num(strategy.TARGET_ATR, 0)} ATR), come i segnali CFD.",
+            f"Il segnale non vale più se il prezzo torna {'sotto' if direction == 'LONG' else 'sopra'} {_num(level, d)}.",
+            "Regola di rottura, non una previsione sulla direzione del dato.",
+        ]))
+    return out
 
 
 def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher: Callable[[], list] = fetch_calendar,
@@ -321,9 +407,18 @@ def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher
         if key not in warned and timedelta(0) < t - now <= lead + timedelta(minutes=10):
             groups.setdefault((t, is_major(e)), []).append(e)
             warned[key] = now.isoformat()
+    open_pos = (cfd_state or {}).get("open") or {}
     for (t, major), es in sorted(groups.items(), key=lambda g: (g[0][0], not g[0][1])):
-        out.append(danger_alert(t, es, now) if major else medium_alert(t, es, now))
+        out.append(danger_alert(t, es, now, open_pos) if major else medium_alert(t, es, now, open_pos))
     st["warned"] = {k: v for k, v in warned.items() if v >= (now - timedelta(days=3)).isoformat()}
+    entries = st.setdefault("entries", {})
+    phase: dict[datetime, list[dict]] = {}
+    for t, e in todays_events(calendar, now):
+        if t + AVOID <= now <= t + ENTRY_AFTER:
+            phase.setdefault(t, []).append(e)
+    for t, es in sorted(phase.items()):
+        out += entry_lines(t, es, now, fetcher, open_pos, entries)
+    st["entries"] = {k: v for k, v in entries.items() if v >= (now - timedelta(days=3)).isoformat()}
     for text in out:
         if dry_run:
             print("\n" + text)
