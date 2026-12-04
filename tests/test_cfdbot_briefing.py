@@ -192,6 +192,7 @@ def test_breakout_after_the_window_opens_long_with_stop_and_target_once():
     target = float(re.search(r"take profit ([\d,]+)", entries[0]).group(1).replace(",", "."))
     assert stop < 80.9 < target
     assert "🔬 IN OSSERVAZIONE" in entries[0] and "non un ordine" in entries[0]
+    assert len(kwargs["st"]["aperture"]) == 1 and kwargs["st"]["aperture"][0]["status"] == "aperta"
     sent.clear()
     briefing.run(OIL_T + timedelta(minutes=70), fetcher=market(OIL_T, 81.2), **kwargs)
     assert not any("APERTURA" in m for m in sent)
@@ -218,6 +219,49 @@ def test_no_breakout_inside_the_range_or_with_a_position_already_open():
     briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9),
                  cfd_state={"open": {"wti": {"direction": "SHORT", "stop": 81.0, "target": 79.0}}}, **kwargs)
     assert not any("APERTURA" in m for m in sent)
+
+
+def review_bars(start, rows):
+    """Barre a 5 minuti da start; rows = [(massimo, minimo, chiusura)]."""
+    times = [start + timedelta(minutes=5 * i) for i in range(len(rows))]
+    highs, lows, closes = [r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows]
+    return Bars("CL=F", times, closes, highs, lows, closes, last_price=closes[-1], last_price_time=times[-1])
+
+
+def open_record():
+    return {"status": "aperta", "instrument": "wti", "direction": "LONG", "entry": 80.9, "stop": 78.0,
+            "target": 84.0, "spread": 0.03, "risk": 2.9, "opened_at": OIL_T.isoformat()}
+
+
+def test_aperture_closes_on_target_with_spread_cost():
+    rec = open_record()
+    bars = review_bars(OIL_T + timedelta(minutes=5), [(81.0, 80.5, 80.8), (84.5, 81.0, 84.2)])
+    briefing.review_apertures([rec], OIL_T + timedelta(minutes=10), lambda *a, **k: bars)
+    assert rec["status"] == "chiusa" and rec["result"] == "obiettivo"
+    assert rec["R_net"] == round(((84.0 - 80.9) - 0.03) / 2.9, 3)
+
+
+def test_aperture_stop_wins_when_stop_and_target_touch_in_the_same_bar():
+    rec = open_record()
+    bars = review_bars(OIL_T + timedelta(minutes=5), [(84.5, 77.5, 80.0)])
+    briefing.review_apertures([rec], OIL_T + timedelta(minutes=10), lambda *a, **k: bars)
+    assert rec["result"] == "stop" and rec["R_net"] < 0
+
+
+def test_aperture_stays_open_then_closes_after_seven_days_at_last_price():
+    rec = open_record()
+    bars = review_bars(OIL_T + timedelta(minutes=5), [(81.0, 80.5, 80.8), (81.2, 80.6, 80.9)])
+    briefing.review_apertures([rec], OIL_T + timedelta(days=1), lambda *a, **k: bars)
+    assert rec["status"] == "aperta"
+    briefing.review_apertures([rec], OIL_T + timedelta(days=8), lambda *a, **k: bars)
+    assert rec["status"] == "chiusa" and rec["result"] == "tempo" and rec["exit"] == 80.9
+
+
+def test_aperture_summary_line_counts_closed_trades():
+    recs = [{"status": "chiusa", "R_net": 1.0}, {"status": "chiusa", "R_net": -1.0}, {"status": "aperta"}]
+    assert briefing.aperture_lines(recs) == [
+        "🔬 Aperture in osservazione: 3 segnalate, 2 chiuse (vittorie 1/2, R netto medio +0,00)"]
+    assert briefing.aperture_lines([]) == []
 
 
 def test_macro_lines_dollar_yields_and_opec():
