@@ -1,6 +1,8 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 from cfdbot import briefing
+from cfdbot.data import Bars
 
 from .cfd_helpers import bars_from
 
@@ -11,7 +13,7 @@ CPI = {"title": "CPI m/m", "country": "USD", "date": "2026-11-24T08:30:00-05:00"
 OIL = {"title": "Crude Oil Inventories", "country": "USD", "date": "2026-11-24T10:30:00-05:00", "impact": "Medium",
        "forecast": "-1.2M", "previous": "2.1M"}
 NOISE = [{"title": "Low thing", "country": "USD", "date": "2026-11-24T09:00:00-05:00", "impact": "Low"},
-         {"title": "ECB talk", "country": "EUR", "date": "2026-11-24T09:00:00-05:00", "impact": "High"}]
+         {"title": "RBNZ Official Cash Rate", "country": "NZD", "date": "2026-11-24T09:00:00-05:00", "impact": "High"}]
 
 
 def fetcher(symbol, range_="2y", interval="1d"):
@@ -28,7 +30,7 @@ def test_morning_brief_once_with_events_and_trump():
     brief = next(t for t in sent if "BOLLETTINO" in t)
     assert "martedì 24/11" in brief
     assert "14:30 CPI m/m" in brief and "16:30 Crude Oil Inventories" in brief
-    assert "Low thing" not in brief and "ECB" not in brief
+    assert "Low thing" not in brief and "RBNZ" not in brief
     assert "• Trump announces tariffs\n   → Oro ⬆️" in brief
     assert "Zone pericolose: 14:15–14:45, 16:15–16:45" in brief
     sent.clear()
@@ -89,18 +91,19 @@ SPEECH = {"title": "FOMC Member Williams Speaks", "country": "USD", "date": "202
           "impact": "Medium"}
 
 
-def test_medium_events_in_brief_and_light_alert_15_minutes_before():
+def test_medium_events_in_brief_and_light_alert_30_minutes_before():
     sent = []
     st = briefing.run(NOW, fetcher=fetcher, calendar_fetcher=lambda: [CPI, PMI, SPEECH],
                       context_fetcher=lambda: CTX, send=lambda t: sent.append(t) or True, st={})
     brief = next(t for t in sent if "BOLLETTINO" in t)
     assert "🟡 15:45 Flash Manufacturing PMI [importanza media]" in brief and "Williams" not in brief
     assert "Zone pericolose: 14:15–14:45." in brief and "🟡 Dati di importanza media" in brief
+    assert "ti avviso 30 minuti prima" in brief
     sent.clear()
-    at = datetime(2026, 11, 24, 14, 30, tzinfo=timezone.utc)      # 15:30 a Roma
+    at = datetime(2026, 11, 24, 14, 15, tzinfo=timezone.utc)      # 15:15 a Roma, 30 minuti prima
     briefing.run(at, fetcher=fetcher, calendar_fetcher=lambda: [CPI, PMI], context_fetcher=lambda: CTX,
                  send=lambda t: sent.append(t) or True, st=st)
-    assert len(sent) == 1 and sent[0].startswith("🟡 ATTENZIONE — tra 15 minuti (15:45): Flash Manufacturing PMI (previsto 54.5")
+    assert len(sent) == 1 and sent[0].startswith("🟡 ATTENZIONE — tra 30 minuti (15:45): Flash Manufacturing PMI (previsto 54.5")
     assert "dalle 15:40 alle 15:50" in sent[0]
     sent.clear()
     briefing.run(at + timedelta(minutes=5), fetcher=fetcher, calendar_fetcher=lambda: [CPI, PMI],
@@ -114,6 +117,107 @@ def test_medium_alert_not_sent_too_early():
     briefing.run(early, fetcher=fetcher, calendar_fetcher=lambda: [PMI], context_fetcher=lambda: CTX,
                  send=lambda t: sent.append(t) or True, st={"brief_date": "2026-11-24"})
     assert sent == []
+
+
+ECB = {"title": "ECB Main Refinancing Rate", "country": "EUR", "date": "2026-11-24T15:00:00+01:00",
+       "impact": "High", "forecast": "2.00%", "previous": "2.00%"}
+TANKAN = {"title": "Tankan Manufacturing Index", "country": "JPY", "date": "2026-11-24T10:50:00+09:00",
+          "impact": "Medium", "forecast": "12", "previous": "11"}
+LAGARDE = {"title": "ECB President Lagarde Speaks", "country": "EUR", "date": "2026-11-24T16:00:00+01:00",
+           "impact": "Medium"}
+
+
+def test_other_major_currencies_are_listed_tagged_and_alerted():
+    sent = []
+    briefing.run(NOW, fetcher=fetcher, calendar_fetcher=lambda: [ECB, TANKAN, LAGARDE] + NOISE,
+                 context_fetcher=lambda: CTX, send=lambda t: sent.append(t) or True, st={})
+    brief = next(t for t in sent if "BOLLETTINO" in t)
+    assert "📅 Dati macro importanti oggi" in brief
+    assert "🔴 15:00 [EUR] ECB Main Refinancing Rate" in brief
+    assert "🟡 02:50 [JPY] Tankan Manufacturing Index [importanza media]" in brief
+    assert "Lagarde" not in brief and "RBNZ" not in brief
+    sent.clear()
+    at = datetime(2026, 11, 24, 13, 30, tzinfo=timezone.utc)      # 14:30 a Roma, BCE alle 15:00
+    briefing.run(at, fetcher=fetcher, calendar_fetcher=lambda: [ECB], send=lambda t: sent.append(t) or True,
+                 st={"brief_date": "2026-11-24"})
+    assert len(sent) == 1 and "ZONA PERICOLOSA — tra 30 minuti (15:00): [EUR] ECB Main Refinancing Rate" in sent[0]
+    assert "Oro" in sent[0] and "14:45 alle 15:15" in sent[0]
+
+
+def test_open_position_on_the_affected_market_says_when_to_close():
+    sent = []
+    open_pos = {"oro": {"direction": "LONG", "stop": 2300.0, "target": 2400.5}}
+    briefing.run(datetime(2026, 11, 24, 13, 0, tzinfo=timezone.utc), fetcher=fetcher, calendar_fetcher=lambda: [CPI],
+                 send=lambda t: sent.append(t) or True, st={"brief_date": "2026-11-24"}, cfd_state={"open": open_pos})
+    assert len(sent) == 1 and "ZONA PERICOLOSA" in sent[0]
+    assert ("📂 Posizione aperta dal bot su Oro LONG: stop 2300,00, obiettivo 2400,50. "
+            "Chiudila o proteggila entro 14:15.") in sent[0]
+
+
+def intraday(t, last):
+    """Barre a 5 minuti: nei 15 minuti dopo t massimo 80,5 e minimo 79,5; poi il prezzo arriva a last."""
+    times = [t - timedelta(minutes=30) + timedelta(minutes=5 * i) for i in range(19)]   # fino a t+60
+    highs, lows, closes = [], [], []
+    for ts in times:
+        if ts < t:
+            hi, lo = 80.0, 79.0
+        elif ts < t + timedelta(minutes=15):
+            hi, lo = 80.5, 79.5
+        else:
+            hi, lo = last + 0.1, last - 0.1
+        highs.append(hi)
+        lows.append(lo)
+        closes.append((hi + lo) / 2)
+    closes[-1] = last
+    return Bars("CL=F", times, closes, highs, lows, closes, last_price=last, last_price_time=times[-1])
+
+
+def market(t, last):
+    def fetch_market(symbol, range_="2y", interval="1d"):
+        return intraday(t, last) if interval == "5m" else fetcher(symbol)
+    return fetch_market
+
+
+OIL_T = datetime(2026, 11, 24, 15, 30, tzinfo=timezone.utc)      # Crude Oil Inventories, 16:30 a Roma
+
+
+def test_breakout_after_the_window_opens_long_with_stop_and_target_once():
+    sent = []
+    kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
+                  st={"brief_date": "2026-11-24"})
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9), **kwargs)
+    entries = [m for m in sent if m.startswith("🟢 APERTURA")]
+    assert len(entries) == 1 and "APERTURA LONG — Petrolio WTI a 80,90" in entries[0]
+    stop = float(re.search(r"Stop loss ([\d,]+)", entries[0]).group(1).replace(",", "."))
+    target = float(re.search(r"take profit ([\d,]+)", entries[0]).group(1).replace(",", "."))
+    assert stop < 80.9 < target
+    assert "🔬 IN OSSERVAZIONE" in entries[0] and "non un ordine" in entries[0]
+    sent.clear()
+    briefing.run(OIL_T + timedelta(minutes=70), fetcher=market(OIL_T, 81.2), **kwargs)
+    assert not any("APERTURA" in m for m in sent)
+
+
+def test_error_in_the_entry_rule_does_not_stop_the_morning_brief(monkeypatch):
+    sent = []
+
+    def broken(*args, **kwargs):
+        raise ValueError("dati non validi")
+
+    monkeypatch.setattr(briefing, "entry_lines", broken)
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9), calendar_fetcher=lambda: [OIL],
+                 context_fetcher=lambda: None, send=lambda t: sent.append(t) or True, st={})
+    assert any("BOLLETTINO" in t for t in sent)
+
+
+def test_no_breakout_inside_the_range_or_with_a_position_already_open():
+    sent = []
+    kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
+                  st={"brief_date": "2026-11-24"})
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.2), **kwargs)
+    assert not any("APERTURA" in m for m in sent)
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9),
+                 cfd_state={"open": {"wti": {"direction": "SHORT", "stop": 81.0, "target": 79.0}}}, **kwargs)
+    assert not any("APERTURA" in m for m in sent)
 
 
 def test_macro_lines_dollar_yields_and_opec():
