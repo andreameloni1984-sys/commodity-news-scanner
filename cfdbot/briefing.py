@@ -5,11 +5,12 @@
 
 * Bollettino (giorni feriali, dalle 8:30 ora di Roma, una volta al giorno): per oro, petrolio,
   S&P 500 e Nasdaq il trend tecnico e la posizione rispetto ai massimi/minimi a 20 giorni,
-  i dati USA importanti di oggi con l'ora italiana, le notizie di Trump delle ultime 24 ore
+  i dati macro importanti di oggi con l'ora italiana, le notizie di Trump delle ultime 24 ore
   (da Sputnik) e le posizioni CFD aperte del bot.
-* Zona pericolosa: 30 minuti prima di ogni dato USA ad alto impatto, un avviso con gli
+* Zona pericolosa: 30 minuti prima di ogni dato ad alto impatto, un avviso con gli
   strumenti coinvolti e la finestra da evitare (15 minuti prima e dopo).
-* Avviso leggero 🟡: 15 minuti prima dei dati USA di importanza media (PMI, fiducia, case…).
+* Avviso leggero 🟡: 15 minuti prima dei dati di importanza media (PMI, fiducia, case…).
+* Valute seguite: USD, EUR, JPY, AUD, CNY e GBP. I dati non USD portano la sigla in parentesi, es. [EUR].
 
 Nessuna direzione combinata e nessuna probabilità: solo i fatti ordinati. La previsione
 combinata arriverà quando il pagellino avrà misurato quanto vale ogni fattore.
@@ -41,6 +42,8 @@ AVOID = timedelta(minutes=15)
 WARN_MEDIUM = timedelta(minutes=15)
 AVOID_MEDIUM = timedelta(minutes=5)
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
+# Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
+CURRENCIES = ("USD", "EUR", "JPY", "AUD", "CNY", "GBP")
 
 # Quali strumenti muove ciascun tipo di dato
 OIL_WORDS = ("crude oil", "oil inventories")
@@ -61,12 +64,18 @@ def is_major(event: dict) -> bool:
 
 
 def is_relevant(event: dict) -> bool:
-    if event.get("country") != "USD":
+    if event.get("country") not in CURRENCIES:
         return False
     if is_major(event):
         return True
     # Importanza media (PMI, fiducia, case, ordini): avviso leggero. I discorsi no: troppo vaghi.
     return event.get("impact") == "Medium" and "speaks" not in str(event.get("title", "")).lower()
+
+
+def _tag(e: dict) -> str:
+    """Sigla della valuta come prefisso ("[EUR] "); i dati USA non hanno etichetta."""
+    country = str(e.get("country", ""))
+    return "" if country == "USD" else f"[{country}] "
 
 
 def fetch_calendar() -> list[dict]:
@@ -106,7 +115,7 @@ def _event_line(t: datetime, e: dict) -> str:
     names = ", ".join(BY_KEY[k].name for k in affected(e["title"]))
     mark = "🔴" if is_major(e) else "🟡"
     level = "" if is_major(e) else " [importanza media]"
-    return (f"• {mark} {t.astimezone(ROME):%H:%M} {e['title']}{level}" + (f" ({', '.join(extra)})" if extra else "")
+    return (f"• {mark} {t.astimezone(ROME):%H:%M} {_tag(e)}{e['title']}{level}" + (f" ({', '.join(extra)})" if extra else "")
             + f" → {names}")
 
 
@@ -232,7 +241,7 @@ def morning_brief(now: datetime, calendar: list[dict], fetcher: Callable, ctx: d
     lines.append("📈 Quadro tecnico")
     lines += [technical_line(k, fetcher, now) for k in BRIEF_KEYS]
     events = todays_events(calendar, now)
-    lines += ["", "📅 Dati USA importanti oggi (ora italiana)"]
+    lines += ["", "📅 Dati macro importanti oggi (ora italiana; senza sigla = USA)"]
     if events:
         lines += [_event_line(t, e) for t, e in events]
         windows = ", ".join(f"{(t - AVOID).astimezone(ROME):%H:%M}–{(t + AVOID).astimezone(ROME):%H:%M}"
@@ -257,7 +266,7 @@ def _titles(es: list[dict]) -> str:
     parts = []
     for e in es:
         extra = f" (previsto {e['forecast']}, precedente {e.get('previous') or 'n.d.'})" if e.get("forecast") else ""
-        parts.append(f"{e['title']}{extra}")
+        parts.append(f"{_tag(e)}{e['title']}{extra}")
     return " · ".join(parts)
 
 

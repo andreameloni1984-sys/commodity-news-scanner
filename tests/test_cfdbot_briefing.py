@@ -11,7 +11,7 @@ CPI = {"title": "CPI m/m", "country": "USD", "date": "2026-11-24T08:30:00-05:00"
 OIL = {"title": "Crude Oil Inventories", "country": "USD", "date": "2026-11-24T10:30:00-05:00", "impact": "Medium",
        "forecast": "-1.2M", "previous": "2.1M"}
 NOISE = [{"title": "Low thing", "country": "USD", "date": "2026-11-24T09:00:00-05:00", "impact": "Low"},
-         {"title": "ECB talk", "country": "EUR", "date": "2026-11-24T09:00:00-05:00", "impact": "High"}]
+         {"title": "RBNZ Official Cash Rate", "country": "NZD", "date": "2026-11-24T09:00:00-05:00", "impact": "High"}]
 
 
 def fetcher(symbol, range_="2y", interval="1d"):
@@ -28,7 +28,7 @@ def test_morning_brief_once_with_events_and_trump():
     brief = next(t for t in sent if "BOLLETTINO" in t)
     assert "martedì 24/11" in brief
     assert "14:30 CPI m/m" in brief and "16:30 Crude Oil Inventories" in brief
-    assert "Low thing" not in brief and "ECB" not in brief
+    assert "Low thing" not in brief and "RBNZ" not in brief
     assert "• Trump announces tariffs\n   → Oro ⬆️" in brief
     assert "Zone pericolose: 14:15–14:45, 16:15–16:45" in brief
     sent.clear()
@@ -114,6 +114,31 @@ def test_medium_alert_not_sent_too_early():
     briefing.run(early, fetcher=fetcher, calendar_fetcher=lambda: [PMI], context_fetcher=lambda: CTX,
                  send=lambda t: sent.append(t) or True, st={"brief_date": "2026-11-24"})
     assert sent == []
+
+
+ECB = {"title": "ECB Main Refinancing Rate", "country": "EUR", "date": "2026-11-24T15:00:00+01:00",
+       "impact": "High", "forecast": "2.00%", "previous": "2.00%"}
+TANKAN = {"title": "Tankan Manufacturing Index", "country": "JPY", "date": "2026-11-24T10:50:00+09:00",
+          "impact": "Medium", "forecast": "12", "previous": "11"}
+LAGARDE = {"title": "ECB President Lagarde Speaks", "country": "EUR", "date": "2026-11-24T16:00:00+01:00",
+           "impact": "Medium"}
+
+
+def test_other_major_currencies_are_listed_tagged_and_alerted():
+    sent = []
+    briefing.run(NOW, fetcher=fetcher, calendar_fetcher=lambda: [ECB, TANKAN, LAGARDE] + NOISE,
+                 context_fetcher=lambda: CTX, send=lambda t: sent.append(t) or True, st={})
+    brief = next(t for t in sent if "BOLLETTINO" in t)
+    assert "📅 Dati macro importanti oggi" in brief
+    assert "🔴 15:00 [EUR] ECB Main Refinancing Rate" in brief
+    assert "🟡 02:50 [JPY] Tankan Manufacturing Index [importanza media]" in brief
+    assert "Lagarde" not in brief and "RBNZ" not in brief
+    sent.clear()
+    at = datetime(2026, 11, 24, 13, 30, tzinfo=timezone.utc)      # 14:30 a Roma, BCE alle 15:00
+    briefing.run(at, fetcher=fetcher, calendar_fetcher=lambda: [ECB], send=lambda t: sent.append(t) or True,
+                 st={"brief_date": "2026-11-24"})
+    assert len(sent) == 1 and "ZONA PERICOLOSA — tra 30 minuti (15:00): [EUR] ECB Main Refinancing Rate" in sent[0]
+    assert "Oro" in sent[0] and "14:45 alle 15:15" in sent[0]
 
 
 def test_macro_lines_dollar_yields_and_opec():
