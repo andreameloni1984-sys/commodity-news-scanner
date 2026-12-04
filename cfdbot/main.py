@@ -126,11 +126,16 @@ def manage_open(inst: Instrument, pos: dict, daily: Bars, hourly: Bars | None, n
 
 
 TRAIL_ATR = 3.0   # stop mobile: segue il prezzo a 3 ATR (test 10 anni: +51R contro +41R del take profit a 2 ATR)
+# "Lascia correre" (in osservazione, dicembre 2026): niente take profit, stop mobile a 4 ATR, fino a 20 giorni.
+# Test 10 anni con spread e interessi: +140R contro +77R delle regole attuali, migliore in entrambe le metà.
+RUN_TRAIL_ATR = 4.0
+RUN_MAX_DAYS = 20
 
 
-def trail_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> float | None:
-    """Risultato in R se si fosse usato lo STOP MOBILE invece del take profit fisso (stesso ingresso,
-    stesso stop iniziale, uscita al massimo dopo 5 giorni). None finché l'operazione virtuale è aperta."""
+def _virtual_trail(pos: dict, daily: Bars, hourly: Bars | None, now: datetime,
+                   trail_atr: float, max_days: int) -> float | None:
+    """Risultato in R di un'uscita con stop mobile e senza take profit (stesso ingresso e stop iniziale,
+    uscita a tempo dopo max_days giorni di borsa). None finché l'operazione virtuale è aperta."""
     if not hourly or not pos.get("atr"):
         return None
     entry_t = datetime.fromisoformat(pos["opened_at"])
@@ -139,7 +144,7 @@ def trail_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> 
     stop, best = pos["stop"], pos["entry"]
     bars = completed_daily(daily, now)
     after = [(t, c) for t, c in zip(bars.time, bars.close) if t.date() > entry_t.date()]
-    end_t = after[strategy.MAX_DAYS - 1][0] + timedelta(days=1) if len(after) >= strategy.MAX_DAYS else None
+    end_t = after[max_days - 1][0] + timedelta(days=1) if len(after) >= max_days else None
     for t, hi, lo in zip(hourly.time, hourly.high, hourly.low):
         if t < entry_t - timedelta(hours=1):
             continue
@@ -148,12 +153,36 @@ def trail_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> 
         if (lo <= stop) if s > 0 else (hi >= stop):
             return round((stop - pos["entry"]) * s / risk, 2)
         best = max(best, hi) if s > 0 else min(best, lo)
-        trail = best - s * TRAIL_ATR * pos["atr"]
+        trail = best - s * trail_atr * pos["atr"]
         if (trail - stop) * s > 0:
             stop = trail
     if end_t:
-        return round((after[strategy.MAX_DAYS - 1][1] - pos["entry"]) * s / risk, 2)
+        return round((after[max_days - 1][1] - pos["entry"]) * s / risk, 2)
     return None
+
+
+def trail_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> float | None:
+    """Stop mobile a 3 ATR al posto del take profit fisso, uscita al massimo dopo 5 giorni."""
+    return _virtual_trail(pos, daily, hourly, now, TRAIL_ATR, strategy.MAX_DAYS)
+
+
+def run_result(pos: dict, daily: Bars, hourly: Bars | None, now: datetime) -> float | None:
+    """«Lascia correre»: stop mobile a 4 ATR, nessun take profit, uscita al massimo dopo 20 giorni."""
+    return _virtual_trail(pos, daily, hourly, now, RUN_TRAIL_ATR, RUN_MAX_DAYS)
+
+
+def _update_virtual(c: dict, daily: Bars, hourly: Bars | None, now: datetime) -> None:
+    """Aggiorna i risultati virtuali ancora in corso di una posizione già chiusa dal bot."""
+    if c.get("trail_pending"):
+        r = trail_result(c, daily, hourly, now)
+        if r is not None:
+            c["r_trail"] = r
+            c.pop("trail_pending", None)
+    if c.get("run_pending"):
+        r = run_result(c, daily, hourly, now)
+        if r is not None:
+            c["r_run"] = r
+            c.pop("run_pending", None)
 
 
 def new_signal(inst: Instrument, daily: Bars, now: datetime, eurusd: float | None) -> tuple[dict | None, str]:
@@ -262,18 +291,16 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
                             lambda entry, stop: size_position(entry, stop, eurusd), emit)
 
         pos = st["open"].get(inst.key)
-        pending = [c for c in st["closed"] if c.get("key") == inst.key and c.get("trail_pending")]
+        pending = [c for c in st["closed"] if c.get("key") == inst.key
+                   and (c.get("trail_pending") or c.get("run_pending"))]
         hourly = None
         if pos or pending:
-            try:
-                hourly = fetcher(inst.yahoo, range_="1mo", interval="1h")
+            try:   # 3 mesi: l'uscita virtuale «lascia correre» può durare fino a 20 giorni di borsa
+                hourly = fetcher(inst.yahoo, range_="3mo", interval="1h")
             except DataError:
                 hourly = None
-        for c in pending:   # stop mobile ancora "aperto" dopo che il take profit fisso ha chiuso
-            r_trail = trail_result(c, daily, hourly, now)
-            if r_trail is not None:
-                c["r_trail"] = r_trail
-                c.pop("trail_pending", None)
+        for c in pending:   # uscite virtuali ancora "aperte" dopo che il bot ha chiuso
+            _update_virtual(c, daily, hourly, now)
         if pos:
             done = manage_open(inst, pos, daily, hourly, now)
             if pos.get("tp1_hit_at") and not pos.get("tp1_notified"):
@@ -283,11 +310,8 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
                     emit(messages.target1_hit(inst, pos))
             if done:
                 done["tp1_notified"] = pos.get("tp1_notified", False)
-                r_trail = trail_result(done, daily, hourly, now)
-                if r_trail is None:
-                    done["trail_pending"] = True
-                else:
-                    done["r_trail"] = r_trail
+                done["trail_pending"] = done["run_pending"] = True
+                _update_virtual(done, daily, hourly, now)
                 st["open"].pop(inst.key)
                 st["closed"].append(done)
                 emit(messages.closed(inst, done, stats(st)))

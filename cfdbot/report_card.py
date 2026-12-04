@@ -62,6 +62,16 @@ def build(st: dict, now: datetime) -> str:
         lines += ["", "Stop mobile (3 ATR) contro take profit fisso (2 ATR), sugli stessi segnali:",
                   f"• Stop mobile: totale {sum(c['r_trail'] for c in tr):+.1f}R · "
                   f"Take profit fisso: totale {sum(c['r'] for c in tr):+.1f}R ({len(tr)} segnali)"]
+    run = [c for c in closed if "r_run" in c]
+    run_open = sum(1 for c in closed if c.get("run_pending"))
+    if run or run_open:
+        lines += ["", "🔬 «Lascia correre» (in osservazione): senza take profit, stop mobile 4 ATR, fino a 20 giorni"]
+        if run:
+            lines.append(f"• Lascia correre: {_line([{'r': c['r_run']} for c in run])}")
+            lines.append(f"• Regole attuali, stessi segnali: {_line(run)}")
+        if run_open:
+            lines.append(f"• Ancora in corso: {run_open}")
+        lines.append("Atteso dal test 10 anni: ~39% vincenti ma circa il doppio dei R. Si decide dopo 2-3 mesi.")
     rb = st.get("rebound") or {}
     rb_closed = rb.get("closed") or []
     if rb_closed or rb.get("open"):
