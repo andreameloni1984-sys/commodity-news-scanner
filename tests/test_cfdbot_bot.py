@@ -382,3 +382,23 @@ def test_silver_and_eni_enabled_with_eur_sizing(monkeypatch):
            "key": "eni", "stop_dist": 1.0, "target_dist": 2.0, **eur}
     text = new_signal(eni, pos)
     assert "IN OSSERVAZIONE" in text and "Piazza Affari" in text and "margine" in text
+
+
+def test_let_it_run_shadow_result_and_report():
+    from cfdbot import report_card
+    daily = bars_from([100.0] * 250)
+    opened = daily.time[-1]
+    pos = {**open_position(opened=opened), "atr": 2.0}       # LONG da 100, stop 97, stop mobile a 8 punti
+    h = bars_from([100, 108, 115, 110, 106], start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    h.high = h.low = [100, 108, 115, 110, 106]
+    # nessun take profit: massimo 115 → stop mobile 107; scende a 106 → uscita a 107 = +2,33R
+    assert main.run_result(pos, daily, h, opened + timedelta(hours=8)) == 2.33
+    flat = bars_from([101.0] * 3, start=opened + timedelta(hours=1), step=timedelta(hours=1), spread=0)
+    assert main.run_result(pos, daily, flat, opened + timedelta(hours=5)) is None
+    st = state.empty()
+    st["closed"] = [{**pos, "exit_reason": "target", "r": 1.33, "r_run": 2.33,
+                     "closed_at": (opened + timedelta(hours=8)).isoformat()},
+                    {**pos, "exit_reason": "stop", "r": -1.0, "run_pending": True,
+                     "closed_at": (opened + timedelta(hours=8)).isoformat()}]
+    text = report_card.build(st, opened + timedelta(days=1))
+    assert "Lascia correre" in text and "+2.3R" in text and "Ancora in corso: 1" in text
