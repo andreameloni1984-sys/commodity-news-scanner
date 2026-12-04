@@ -339,7 +339,8 @@ def _window(bars: Bars, start: datetime) -> tuple[float, float] | None:
     return max(bars.high[i] for i in inside), min(bars.low[i] for i in inside)
 
 
-def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, open_pos: dict, sent: dict) -> list[str]:
+def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, open_pos: dict, sent: dict,
+                records: list | None = None) -> list[str]:
     """Apertura dopo il dato: se il prezzo rompe il massimo (o il minimo) dei 15 minuti successivi,
     stop e obiettivo come per i segnali CFD. Una sola volta per dato e strumento."""
     out = []
@@ -374,6 +375,10 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
         stop, target = strategy.levels(direction, last, atr)
         d = inst.decimals
         sent[key] = now.isoformat()
+        if records is not None:   # misura in osservazione: stessi livelli dell'avviso, come nel backtest
+            records.append({"key": key, "instrument": k, "direction": direction, "entry": last, "stop": stop,
+                            "target": target, "spread": inst.spread, "risk": abs(last - stop),
+                            "opened_at": now.isoformat(), "status": "aperta"})
         names = " · ".join(f"{_tag(e)}{e['title']}" for e in es)
         out.append("\n".join([
             f"🟢 APERTURA {direction} — {inst.name} a {_num(last, d)}: il prezzo ha rotto il "
@@ -387,6 +392,54 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
     return out
 
 
+APERTURE_DAYS = timedelta(days=7)   # come il backtest: stop, obiettivo oppure uscita dopo 7 giorni
+
+
+def review_apertures(records: list, now: datetime, fetcher: Callable) -> None:
+    """Chiude le aperture in osservazione: stop o obiettivo (prima tocco vince, stop in caso di dubbio)
+    oppure, dopo 7 giorni, al prezzo dell'ultima barra. Il risultato è in R netto, con lo spread."""
+    for r in records:
+        if r.get("status") != "aperta":
+            continue
+        opened = datetime.fromisoformat(r["opened_at"])
+        try:
+            bars = fetcher(BY_KEY[r["instrument"]].yahoo, range_="5d", interval="5m")
+        except DataError:
+            continue
+        s = 1 if r["direction"] == "LONG" else -1
+        exit_price, how, last_close = None, None, None
+        for ts, hi, lo, close in zip(bars.time, bars.high, bars.low, bars.close):
+            if ts < opened:
+                continue
+            hit_stop = (lo <= r["stop"]) if s > 0 else (hi >= r["stop"])
+            hit_target = (hi >= r["target"]) if s > 0 else (lo <= r["target"])
+            if hit_stop:
+                exit_price, how = r["stop"], "stop"
+                break
+            if hit_target:
+                exit_price, how = r["target"], "obiettivo"
+                break
+            last_close = close
+        if exit_price is None and last_close is not None and now >= opened + APERTURE_DAYS:
+            exit_price, how = last_close, "tempo"
+        if exit_price is not None:
+            net = ((exit_price - r["entry"]) * s - r["spread"]) / r["risk"]
+            r.update(status="chiusa", exit=round(exit_price, 4), result=how, R_net=round(net, 3),
+                     closed_at=now.isoformat())
+
+
+def aperture_lines(records: list) -> list[str]:
+    if not records:
+        return []
+    closed = [r for r in records if r.get("status") == "chiusa"]
+    if not closed:
+        return [f"🔬 Aperture in osservazione: {len(records)} segnalate, nessuna ancora chiusa."]
+    wins = sum(1 for r in closed if r["R_net"] > 0)
+    mean = sum(r["R_net"] for r in closed) / len(closed)
+    return [f"🔬 Aperture in osservazione: {len(records)} segnalate, {len(closed)} chiuse "
+            f"(vittorie {wins}/{len(closed)}, R netto medio {mean:+.2f})".replace(".", ",")]
+
+
 def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher: Callable[[], list] = fetch_calendar,
         context_fetcher: Callable[[], dict | None] | None = None, send: Callable[[str], bool] = notify.send,
         st: dict | None = None, cfd_state: dict | None = None, dry_run: bool = False) -> dict:
@@ -398,9 +451,15 @@ def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher
     out: list[str] = []
     calendar = calendar_fetcher()
     today = local.date().isoformat()
+    try:
+        review_apertures(st.setdefault("aperture", []), now, fetcher)
+    except Exception as exc:  # noqa: BLE001 — la misura non deve fermare il bollettino
+        log.warning("Aperture non verificate: %s", type(exc).__name__)
     if local.time() >= BRIEF_AT and st.get("brief_date") != today:
         ctx = (context_fetcher or sputnik_context.fetch)()
-        out.append(morning_brief(now, calendar, fetcher, ctx, cfd_state or {}))
+        brief = morning_brief(now, calendar, fetcher, ctx, cfd_state or {})
+        aper = aperture_lines(st.get("aperture") or [])
+        out.append(brief + ("\n\n" + "\n".join(aper) if aper else ""))
         st["brief_date"] = today
     warned = st.setdefault("warned", {})
     groups: dict[tuple[datetime, bool], list[dict]] = {}
@@ -421,7 +480,7 @@ def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher
             phase.setdefault(t, []).append(e)
     for t, es in sorted(phase.items()):
         try:
-            out += entry_lines(t, es, now, fetcher, open_pos, entries)
+            out += entry_lines(t, es, now, fetcher, open_pos, entries, st.setdefault("aperture", []))
         except Exception as exc:  # noqa: BLE001 — l'apertura in osservazione non deve fermare il bollettino
             log.warning("Apertura non calcolata: %s", type(exc).__name__)
     st["entries"] = {k: v for k, v in entries.items() if v >= (now - timedelta(days=3)).isoformat()}
