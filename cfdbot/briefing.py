@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import re
 from datetime import datetime, time, timedelta, timezone
@@ -440,6 +441,48 @@ def aperture_lines(records: list) -> list[str]:
             f"(vittorie {wins}/{len(closed)}, R netto medio {mean:+.2f})".replace(".", ",")]
 
 
+MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
+        "settembre", "ottobre", "novembre", "dicembre"]
+MONTHLY_TARGET = 100   # soglia del piano di ricerca: sotto questo numero nessuna conclusione
+
+
+def monthly_lines(records: list, start: datetime, end: datetime) -> list[str]:
+    """Rapporto mensile in sola lettura: aperture chiuse nel mese, con intervallo di confidenza al 95%."""
+    closed = [r for r in records if r.get("status") == "chiusa"
+              and start <= datetime.fromisoformat(r["closed_at"]) < end]
+    name = f"{MESI[start.month - 1]} {start.year}"
+    if not closed:
+        return [f"📊 Rapporto mensile {name}: nessuna apertura chiusa nel mese."]
+    values = [r["R_net"] for r in closed]
+    n = len(values)
+    mean = sum(values) / n
+    wins = sum(1 for v in values if v > 0)
+    ci = ""
+    if n >= 2:
+        sd = math.sqrt(sum((v - mean) ** 2 for v in values) / (n - 1))
+        half = 1.96 * sd / math.sqrt(n)
+        ci = f", IC 95% [{mean - half:+.2f}; {mean + half:+.2f}]"
+    noun = "apertura chiusa" if n == 1 else "aperture chiuse"
+    line = (f"📊 Rapporto mensile {name}: {n} {noun}, vittorie {wins}/{n}, "
+            f"R netto medio {mean:+.2f}{ci}")
+    note = f"Per una conclusione servono almeno {MONTHLY_TARGET} aperture: finora {n}."
+    return [line.replace(".", ","), note]
+
+
+def _monthly_once(st: dict, local: datetime) -> list[str]:
+    """Il rapporto del mese appena chiuso esce una sola volta: nel primo bollettino del mese nuovo."""
+    end = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    start = (end - timedelta(days=1)).replace(day=1)
+    key = f"{start:%Y-%m}"
+    if st.get("monthly_for") == key:
+        return []
+    st["monthly_for"] = key
+    records = st.get("aperture") or []
+    if not any(datetime.fromisoformat(r["opened_at"]) < end for r in records):
+        return []   # la misura non era ancora iniziata in quel mese
+    return monthly_lines(records, start, end)
+
+
 def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher: Callable[[], list] = fetch_calendar,
         context_fetcher: Callable[[], dict | None] | None = None, send: Callable[[str], bool] = notify.send,
         st: dict | None = None, cfd_state: dict | None = None, dry_run: bool = False) -> dict:
@@ -459,7 +502,9 @@ def run(now: datetime | None = None, fetcher: Callable = fetch, calendar_fetcher
         ctx = (context_fetcher or sputnik_context.fetch)()
         brief = morning_brief(now, calendar, fetcher, ctx, cfd_state or {})
         aper = aperture_lines(st.get("aperture") or [])
-        out.append(brief + ("\n\n" + "\n".join(aper) if aper else ""))
+        monthly = _monthly_once(st, local)
+        out.append(brief + ("\n\n" + "\n".join(aper) if aper else "")
+                   + ("\n\n" + "\n".join(monthly) if monthly else ""))
         st["brief_date"] = today
     warned = st.setdefault("warned", {})
     groups: dict[tuple[datetime, bool], list[dict]] = {}
