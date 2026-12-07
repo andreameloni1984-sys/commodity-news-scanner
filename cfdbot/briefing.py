@@ -48,8 +48,8 @@ AVOID = timedelta(minutes=15)
 WARN_MEDIUM = timedelta(minutes=30)
 AVOID_MEDIUM = timedelta(minutes=5)
 ENTRY_AFTER = timedelta(hours=2)    # l'apertura dopo il dato vale per 2 ore
-ENTRY_OBSERVATION = ("🔬 IN OSSERVAZIONE: regola nuova, non ancora provata. Il pagellino non la misura ancora: "
-                     "questo è solo un avviso, non un ordine.")
+ENTRY_OBSERVATION = ("🔬 IN OSSERVAZIONE: regola nuova, non ancora provata. Il pagellino dei segnali non la misura: "
+                     "la misura il rapporto mensile delle aperture. Questo è solo un avviso, non un ordine.")
 MAX_CHASE_ATR = 1.0                 # come i segnali CFD: se il prezzo è già scappato, niente apertura
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
 # Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
