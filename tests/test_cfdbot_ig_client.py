@@ -107,3 +107,33 @@ def test_client_exposes_no_order_methods():
         assert not name.lower().startswith(forbidden), name
     assert set(public) == {"login", "accounts", "positions"}
     assert not hasattr(ig_client, "place_order")
+
+
+class ErrorHTTP(FakeHTTP):
+    def __init__(self, status, payload):
+        super().__init__()
+        self._status, self._payload = status, payload
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.posts.append((url, json, headers))
+        return FakeResp(self._status, payload=self._payload)
+
+
+def test_login_error_shows_ig_error_code_but_no_credentials():
+    client = IGClient(load_config(GOOD_ENV), http=ErrorHTTP(400, {"errorCode": "error.security.invalid-details"}))
+    with pytest.raises(IGAPIError) as err:
+        client.login()
+    msg = str(err.value)
+    assert "HTTP 400 (error.security.invalid-details)" in msg
+    assert "pwd-segreta-demo" not in msg and "utente-demo" not in msg
+
+
+def test_login_error_without_json_still_reports_status():
+    class NoJSON(FakeResp):
+        def json(self):
+            raise ValueError("no json")
+    http = FakeHTTP()
+    http.post = lambda url, json=None, headers=None, timeout=None: NoJSON(500)
+    with pytest.raises(IGAPIError) as err:
+        IGClient(load_config(GOOD_ENV), http=http).login()
+    assert str(err.value) == "login fallito: HTTP 500"

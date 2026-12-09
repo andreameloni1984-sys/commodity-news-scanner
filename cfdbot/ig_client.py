@@ -46,6 +46,15 @@ def load_config(env: Mapping[str, str] | None = None) -> dict:
     }
 
 
+def _ig_error_code(resp) -> str:
+    """Estrae il codice d'errore di IG (es. error.security.invalid-details). Non contiene credenziali."""
+    try:
+        code = resp.json().get("errorCode")
+    except Exception:  # risposta senza JSON
+        return ""
+    return f" ({code})" if isinstance(code, str) and code else ""
+
+
 class IGClient:
     """Client minimale: login, conti, posizioni. Solo richieste GET, tranne il login."""
 
@@ -73,7 +82,7 @@ class IGClient:
             timeout=TIMEOUT,
         )
         if resp.status_code != 200:
-            raise IGAPIError(f"login fallito: HTTP {resp.status_code}")
+            raise IGAPIError(f"login fallito: HTTP {resp.status_code}{_ig_error_code(resp)}")
         cst = resp.headers.get("CST")
         token = resp.headers.get("X-SECURITY-TOKEN")
         if not cst or not token:
