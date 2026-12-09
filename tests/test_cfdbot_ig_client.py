@@ -1,0 +1,109 @@
+"""Test del client IG in sola lettura. Nessuna chiamata di rete: HTTP finto."""
+import pytest
+
+from cfdbot import ig_client
+from cfdbot.ig_client import IGAPIError, IGClient, IGConfigError, load_config, run_check
+
+GOOD_ENV = {
+    "IG_API_KEY": "key-123",
+    "IG_USERNAME": "utente-demo",
+    "IG_PASSWORD": "pwd-segreta-demo",
+}
+
+
+class FakeResp:
+    def __init__(self, status=200, payload=None, headers=None):
+        self.status_code = status
+        self._payload = payload or {}
+        self.headers = headers or {}
+
+    def json(self):
+        return self._payload
+
+
+class FakeHTTP:
+    def __init__(self, login_status=200, accounts=None, positions=None):
+        self.login_status = login_status
+        self.accounts = accounts if accounts is not None else [{"accountId": "A1"}]
+        self.positions = positions if positions is not None else []
+        self.posts = []
+        self.gets = []
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.posts.append((url, json, headers))
+        return FakeResp(self.login_status, headers={"CST": "cst-1", "X-SECURITY-TOKEN": "tok-1"})
+
+    def get(self, url, headers=None, timeout=None):
+        self.gets.append((url, headers))
+        if url.endswith("/accounts"):
+            return FakeResp(payload={"accounts": self.accounts})
+        return FakeResp(payload={"positions": self.positions})
+
+
+def test_load_config_accepts_demo_only():
+    cfg = load_config({**GOOD_ENV, "IG_ENV": "demo"})
+    assert cfg["base"] == "https://demo-api.ig.com/gateway/deal"
+
+
+def test_load_config_defaults_to_demo_and_refuses_live():
+    assert load_config(GOOD_ENV)["base"].startswith("https://demo-api.ig.com")
+    with pytest.raises(IGConfigError):
+        load_config({**GOOD_ENV, "IG_ENV": "live"})
+
+
+def test_load_config_reports_only_missing_names():
+    with pytest.raises(IGConfigError) as err:
+        load_config({"IG_API_KEY": "key-123", "IG_USERNAME": "x", "IG_PASSWORD": ""})
+    msg = str(err.value)
+    assert "IG_PASSWORD" in msg
+    assert "key-123" not in msg
+
+
+def test_login_sends_identifier_password_and_api_key():
+    http = FakeHTTP()
+    client = IGClient(load_config(GOOD_ENV), http=http)
+    client.login()
+    url, body, headers = http.posts[0]
+    assert url == "https://demo-api.ig.com/gateway/deal/session"
+    assert body == {"identifier": "utente-demo", "password": "pwd-segreta-demo"}
+    assert headers["X-IG-API-KEY"] == "key-123"
+    assert headers["Version"] == "2"
+
+
+def test_login_failure_does_not_leak_password():
+    client = IGClient(load_config(GOOD_ENV), http=FakeHTTP(login_status=401))
+    with pytest.raises(IGAPIError) as err:
+        client.login()
+    assert "401" in str(err.value)
+    assert "pwd-segreta-demo" not in str(err.value)
+
+
+def test_reads_require_login_first():
+    client = IGClient(load_config(GOOD_ENV), http=FakeHTTP())
+    with pytest.raises(IGAPIError):
+        client.accounts()
+
+
+def test_run_check_summarises_without_secrets():
+    http = FakeHTTP(accounts=[{"accountId": "A1"}, {"accountId": "A2"}],
+                    positions=[{"position": {}}])
+    out = run_check(GOOD_ENV, http=http)
+    assert out == "IG demo: login OK, 2 conti, 1 posizioni aperte"
+    assert "pwd-segreta-demo" not in out
+    assert "key-123" not in out
+
+
+def test_only_login_uses_post_and_reads_are_get():
+    http = FakeHTTP()
+    run_check(GOOD_ENV, http=http)
+    assert len(http.posts) == 1
+    assert {url.rsplit("/", 1)[-1] for url, _ in http.gets} == {"accounts", "positions"}
+
+
+def test_client_exposes_no_order_methods():
+    forbidden = ("open", "close", "buy", "sell", "place", "create", "update", "delete", "order", "trade")
+    public = [name for name in dir(IGClient) if not name.startswith("_")]
+    for name in public:
+        assert not name.lower().startswith(forbidden), name
+    assert set(public) == {"login", "accounts", "positions"}
+    assert not hasattr(ig_client, "place_order")
