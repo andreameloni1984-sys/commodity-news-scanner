@@ -94,6 +94,25 @@ class IGClient:
     def positions(self) -> list:
         return self._get("/positions", "2").get("positions", [])
 
+    def search_markets(self, term: str) -> list[dict]:
+        """Cerca mercati per nome. Solo lettura: restituisce epic, nome, tipo e scadenza."""
+        data = self._get("/markets?searchTerm=" + requests.utils.quote(term.strip()), "1")
+        return [
+            {"epic": m.get("epic"), "name": m.get("instrumentName"),
+             "type": m.get("instrumentType"), "expiry": m.get("expiry")}
+            for m in data.get("markets", [])
+        ]
+
+
+def search_check(term: str, env: Mapping[str, str] | None = None, http=None) -> str:
+    """Esegue login e ricerca mercati, e restituisce una riga per mercato. Nessun dato di conto."""
+    client = IGClient(load_config(env), http=http)
+    client.login()
+    rows = client.search_markets(term)
+    if not rows:
+        return f"nessun mercato per '{term}'"
+    return "\n".join(f"{r['epic']} | {r['name']} | {r['type']} | {r['expiry']}" for r in rows)
+
 
 def run_check(env: Mapping[str, str] | None = None, http=None) -> str:
     """Esegue login e lettura, e restituisce un riepilogo senza credenziali."""
@@ -141,7 +160,10 @@ def build_order_payload(epic: str, direction: str, size: float, currency: str,
 
 if __name__ == "__main__":
     try:
-        print(run_check())
+        if len(sys.argv) == 3 and sys.argv[1] == "--search":
+            print(search_check(sys.argv[2]))
+        else:
+            print(run_check())
     except (IGConfigError, IGAPIError, requests.RequestException) as exc:
         print(f"IG check fallito: {exc.__class__.__name__}: {exc}", file=sys.stderr)
         sys.exit(1)

@@ -2,7 +2,7 @@
 import pytest
 
 from cfdbot import ig_client
-from cfdbot.ig_client import IGAPIError, IGClient, IGConfigError, load_config, run_check
+from cfdbot.ig_client import IGAPIError, IGClient, IGConfigError, load_config, run_check, search_check
 
 GOOD_ENV = {
     "IG_API_KEY": "key-123",
@@ -105,7 +105,7 @@ def test_client_exposes_no_order_methods():
     public = [name for name in dir(IGClient) if not name.startswith("_")]
     for name in public:
         assert not name.lower().startswith(forbidden), name
-    assert set(public) == {"login", "accounts", "positions"}
+    assert set(public) == {"login", "accounts", "positions", "search_markets"}
     assert not hasattr(ig_client, "place_order")
 
 
@@ -146,3 +146,30 @@ def test_order_payload_rejects_invalid_input(over):
 def test_order_builder_is_not_on_the_client():
     assert not hasattr(IGClient, "build_order_payload")
     assert not hasattr(IGClient, "place_order")
+
+
+class SearchHTTP(FakeHTTP):
+    def get(self, url, headers=None, timeout=None):
+        self.gets.append((url, headers))
+        if "/markets?searchTerm=" in url:
+            return FakeResp(payload={"markets": [
+                {"epic": "EP-OIL-1", "instrumentName": "Crude Oil", "instrumentType": "COMMODITIES", "expiry": "DFB", "bid": 80.1},
+            ]})
+        return FakeResp(payload={})
+
+
+def test_search_returns_only_market_fields_and_uses_get():
+    http = SearchHTTP()
+    out = search_check("oil", GOOD_ENV, http=http)
+    assert out == "EP-OIL-1 | Crude Oil | COMMODITIES | DFB"
+    assert len(http.posts) == 1  # solo il login
+    assert [u for u, _ in http.gets] == [u for u, _ in http.gets if "/markets?searchTerm=oil" in u]
+    assert "pwd-segreta-demo" not in out and "key-123" not in out
+
+
+def test_search_without_results_says_so():
+    class Empty(SearchHTTP):
+        def get(self, url, headers=None, timeout=None):
+            self.gets.append((url, headers))
+            return FakeResp(payload={"markets": []})
+    assert search_check("zzz", GOOD_ENV, http=Empty()) == "nessun mercato per 'zzz'"

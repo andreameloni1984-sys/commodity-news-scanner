@@ -3,6 +3,11 @@ name: IG check (demo, sola lettura)
 # Legge login, conti e posizioni del conto demo. Non apre né chiude ordini.
 on:
   workflow_dispatch:
+    inputs:
+      search_term:
+        description: "Cerca mercati per nome (solo lettura). Vuoto = check conto"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -21,4 +26,10 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install requests
       - name: Login IG demo e lettura
+        if: inputs.search_term == ''
         run: python -m cfdbot.ig_client
+      - name: Ricerca mercati IG demo (solo lettura)
+        if: inputs.search_term != ''
+        env:
+          SEARCH_TERM: ${{ inputs.search_term }}
+        run: python -m cfdbot.ig_client --search "$SEARCH_TERM"
