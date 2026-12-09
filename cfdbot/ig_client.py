@@ -103,6 +103,42 @@ def run_check(env: Mapping[str, str] | None = None, http=None) -> str:
             f"{len(client.positions())} posizioni aperte")
 
 
+ORDER_DIRECTIONS = ("BUY", "SELL")
+MAX_DRY_RUN_SIZE = 1.0
+
+
+def build_order_payload(epic: str, direction: str, size: float, currency: str,
+                        stop_distance: float, limit_distance: float) -> dict:
+    """Costruisce il corpo di un ordine a mercato per il conto demo, senza inviarlo.
+
+    Un ordine senza stop e senza limite non viene costruito. La quantità è limitata
+    a MAX_DRY_RUN_SIZE. Nessuna chiamata di rete. I nomi dei campi seguono la REST
+    API IG e vanno confermati sulla documentazione prima di qualunque invio.
+    """
+    if not epic.strip():
+        raise IGConfigError("epic mancante")
+    if direction not in ORDER_DIRECTIONS:
+        raise IGConfigError("direction deve essere BUY o SELL")
+    if not 0 < size <= MAX_DRY_RUN_SIZE:
+        raise IGConfigError(f"size fuori limite: deve essere maggiore di 0 e al massimo {MAX_DRY_RUN_SIZE}")
+    if not currency.strip():
+        raise IGConfigError("valuta mancante")
+    if stop_distance <= 0 or limit_distance <= 0:
+        raise IGConfigError("stop e limite sono obbligatori e devono essere positivi")
+    return {
+        "epic": epic.strip(),
+        "direction": direction,
+        "size": size,
+        "orderType": "MARKET",
+        "currencyCode": currency.strip().upper(),
+        "expiry": "DFB",
+        "forceOpen": True,
+        "guaranteedStop": False,
+        "stopDistance": stop_distance,
+        "limitDistance": limit_distance,
+    }
+
+
 if __name__ == "__main__":
     try:
         print(run_check())

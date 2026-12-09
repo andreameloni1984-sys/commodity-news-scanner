@@ -107,3 +107,42 @@ def test_client_exposes_no_order_methods():
         assert not name.lower().startswith(forbidden), name
     assert set(public) == {"login", "accounts", "positions"}
     assert not hasattr(ig_client, "place_order")
+
+
+from cfdbot.ig_client import build_order_payload  # noqa: E402
+
+
+def _payload(**over):
+    args = dict(epic="EPIC-TEST", direction="SELL", size=0.5, currency="usd",
+                stop_distance=20.0, limit_distance=30.0)
+    args.update(over)
+    return build_order_payload(**args)
+
+
+def test_order_payload_has_stop_and_limit_and_no_network():
+    p = _payload()
+    assert p == {
+        "epic": "EPIC-TEST", "direction": "SELL", "size": 0.5, "orderType": "MARKET",
+        "currencyCode": "USD", "expiry": "DFB", "forceOpen": True, "guaranteedStop": False,
+        "stopDistance": 20.0, "limitDistance": 30.0,
+    }
+
+
+@pytest.mark.parametrize("over", [
+    {"stop_distance": 0},
+    {"stop_distance": -1},
+    {"limit_distance": 0},
+    {"direction": "HOLD"},
+    {"size": 0},
+    {"size": 2.0},
+    {"epic": "  "},
+    {"currency": ""},
+])
+def test_order_payload_rejects_invalid_input(over):
+    with pytest.raises(IGConfigError):
+        _payload(**over)
+
+
+def test_order_builder_is_not_on_the_client():
+    assert not hasattr(IGClient, "build_order_payload")
+    assert not hasattr(IGClient, "place_order")
