@@ -128,6 +128,7 @@ class IGClient:
             "name": instrument.get("name"),
             "currencies": [c.get("code") for c in instrument.get("currencies", []) if isinstance(c, dict)],
             "value_of_one_pip": instrument.get("valueOfOnePip"),
+            "margin_factor_pct": instrument.get("marginFactor") if instrument.get("marginFactorUnit", "PERCENTAGE") == "PERCENTAGE" else None,
             "min_deal_size": value(rules.get("minDealSize")),
             "max_deal_size": value(rules.get("maxDealSize")),
             "min_stop_or_profit_distance": value(rules.get("minNormalStopOrLimitDistance")),

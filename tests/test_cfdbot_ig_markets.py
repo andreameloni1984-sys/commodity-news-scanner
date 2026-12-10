@@ -50,6 +50,7 @@ def test_market_details_maps_dealing_rules():
     assert d["max_deal_size"] == 1000.0
     assert d["min_stop_or_profit_distance"] == 1.0
     assert d["currencies"] == ["USD"]
+    assert d["margin_factor_pct"] is None  # il finto non ha il campo
     assert d["market_status"] == "TRADEABLE"
     assert d["bid"] is None and d["update_time"] is None  # campi assenti nel finto: restano None
 
