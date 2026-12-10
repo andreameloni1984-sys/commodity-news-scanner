@@ -16,6 +16,10 @@ on:
         description: "Regole di negoziazione per epic separati da virgola (solo lettura). Vuoto = nessuno"
         required: false
         default: ""
+      prices:
+        description: "Prova barre giornaliere per epic separati da virgola (solo lettura, con codice d'errore IG). Vuoto = nessuna"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -49,3 +53,8 @@ jobs:
         env:
           SEARCH_TERM: ${{ inputs.search_term }}
         run: python -m cfdbot.ig_client --search "$SEARCH_TERM"
+      - name: Prova barre giornaliere IG demo (solo lettura)
+        if: inputs.prices != ''
+        env:
+          PRICES: ${{ inputs.prices }}
+        run: python -m cfdbot.ig_client --prices "$PRICES"

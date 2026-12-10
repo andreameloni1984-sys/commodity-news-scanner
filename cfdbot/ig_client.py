@@ -94,7 +94,7 @@ class IGClient:
             raise IGAPIError("chiamata prima del login")
         resp = self._http.get(f"{self._cfg['base']}{path}", headers=self._headers(version), timeout=TIMEOUT)
         if resp.status_code != 200:
-            raise IGAPIError(f"{path}: HTTP {resp.status_code}")
+            raise IGAPIError(f"{path}: HTTP {resp.status_code}{_ig_error_code(resp)}")
         return resp.json()
 
     def accounts(self) -> list:
@@ -185,6 +185,23 @@ def run_check(env: Mapping[str, str] | None = None, http=None) -> str:
             f"{len(client.positions())} posizioni aperte")
 
 
+def prices_check(epics: list[str], env: Mapping[str, str] | None = None, http=None) -> str:
+    """Prova di sola lettura: barre giornaliere per epic, con il codice d'errore IG se rifiutate."""
+    client = IGClient(load_config(env), http=http)
+    client.login()
+    lines = []
+    for epic in epics:
+        path = "/prices/" + requests.utils.quote(epic.strip(), safe="") + "/DAY/10"
+        try:
+            data = client._get(path, "2")
+        except IGAPIError as exc:
+            lines.append(f"{epic} | errore: {exc}")
+            continue
+        allowance = (data.get("allowance") or {}).get("remainingAllowance")
+        lines.append(f"{epic} | barre={len(data.get('prices') or [])} | allowance residua={allowance}")
+    return "\n".join(lines)
+
+
 ORDER_DIRECTIONS = ("BUY", "SELL")
 MAX_DRY_RUN_SIZE = 1.0
 
@@ -229,6 +246,8 @@ if __name__ == "__main__":
             print(balance_check())
         elif len(sys.argv) == 3 and sys.argv[1] == "--details":
             print(details_check([e for e in sys.argv[2].split(",") if e.strip()]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "--prices":
+            print(prices_check([e for e in sys.argv[2].split(",") if e.strip()]))
         else:
             print(run_check())
     except (IGConfigError, IGAPIError, requests.RequestException) as exc:

@@ -203,3 +203,23 @@ def test_login_error_without_json_still_reports_status():
     with pytest.raises(IGAPIError) as err:
         IGClient(load_config(GOOD_ENV), http=http).login()
     assert str(err.value) == "login fallito: HTTP 500"
+
+
+class PricesHTTP(FakeHTTP):
+    def get(self, url, headers=None, timeout=None):
+        self.gets.append((url, headers))
+        if "/prices/" in url:
+            if "EF.D.ENIIM" in url:
+                return FakeResp(403, {"errorCode": "error.public-api.exceeded-account-historical-data-allowance"})
+            return FakeResp(payload={"prices": [{}, {}], "allowance": {"remainingAllowance": 4321}})
+        return super().get(url, headers=headers, timeout=timeout)
+
+
+def test_prices_check_reports_each_epic_with_ig_error_code_and_only_reads():
+    http = PricesHTTP()
+    lines = ig_client.prices_check(["CS.D.CFEGOLD.CEB.IP", "EF.D.ENIIM.CASH.IP"], GOOD_ENV, http=http).splitlines()
+    assert lines[0] == "CS.D.CFEGOLD.CEB.IP | barre=2 | allowance residua=4321"
+    assert "HTTP 403 (error.public-api.exceeded-account-historical-data-allowance)" in lines[1]
+    price_urls = [url for url, _ in http.gets if "/prices/" in url]
+    assert price_urls and all(url.endswith("/DAY/10") for url in price_urls)
+    assert http.posts and len(http.posts) == 1   # solo il login è in POST
