@@ -163,6 +163,19 @@ def details_check(epics: list[str], env: Mapping[str, str] | None = None, http=N
     return "\n".join(lines)
 
 
+def balance_check(env: Mapping[str, str] | None = None, http=None) -> str:
+    """Saldo dei conti demo: valuta, saldo e disponibile. Nessun identificativo di conto."""
+    client = IGClient(load_config(env), http=http)
+    client.login()
+    rows = []
+    for acc in client.accounts():
+        bal = acc.get("balance") or {}
+        rows.append(f"{acc.get('accountType', '?')} | valuta {acc.get('currency', '?')} | "
+                    f"saldo {bal.get('balance')} | disponibile {bal.get('available')} | "
+                    f"preferito {acc.get('preferred')}")
+    return "\n".join(rows) if rows else "nessun conto"
+
+
 def run_check(env: Mapping[str, str] | None = None, http=None) -> str:
     """Esegue login e lettura, e restituisce un riepilogo senza credenziali."""
     client = IGClient(load_config(env), http=http)
@@ -211,6 +224,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "--search":
             print(search_check(sys.argv[2]))
+        elif len(sys.argv) == 2 and sys.argv[1] == "--balance":
+            print(balance_check())
         elif len(sys.argv) == 3 and sys.argv[1] == "--details":
             print(details_check([e for e in sys.argv[2].split(",") if e.strip()]))
         else:

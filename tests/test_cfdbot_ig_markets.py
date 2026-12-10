@@ -76,3 +76,17 @@ def test_details_check_output_has_no_credentials():
     http = FakeHTTP({"CS.D.CFEGOLD.CEB.IP": GOLD_DETAILS})
     out = details_check(["CS.D.CFEGOLD.CEB.IP"], env=GOOD_ENV, http=http)
     assert "pwd-demo" not in out and "key-123" not in out and "utente-demo" not in out
+
+
+def test_balance_check_has_no_account_id():
+    class BalanceCheckHTTP(FakeHTTP):
+        def get(self, url, headers=None, timeout=None):
+            if url.endswith("/accounts"):
+                return FakeResp(200, {"accounts": [{"accountId": "SECRET-ID-1", "accountType": "SPREADBET",
+                                                    "currency": "EUR", "preferred": True,
+                                                    "balance": {"balance": 200.0, "available": 150.0}}]})
+            return super().get(url, headers=headers, timeout=timeout)
+
+    out = ig_client.balance_check(GOOD_ENV, http=BalanceCheckHTTP())
+    assert "saldo 200.0" in out and "disponibile 150.0" in out and "valuta EUR" in out
+    assert "SECRET-ID-1" not in out
