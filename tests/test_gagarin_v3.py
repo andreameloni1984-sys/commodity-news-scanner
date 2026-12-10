@@ -179,6 +179,23 @@ def test_closed_session_makes_no_external_calls(monkeypatch, tmp_path):
     assert runner.Worker(demo, market, Journal(tmp_path / "j.sqlite"), forbidden, "test", []).poll()
 
 
+def test_in_session_catalyst_with_new_york_offset_stays_active(monkeypatch, tmp_path):
+    # Feeds publish in ET (-05:00); the candidate expiry must still compare correctly with UTC now.
+    feed = FEED.replace(b"15:04:00 GMT", b"10:04:00 -0500")
+    offline(monkeypatch, [NOW], feed)
+
+    class Market:
+        def bars(self, symbols, *, start, end):
+            return {"EXM": bars_at(NOW)}
+
+    journal = Journal(tmp_path / "j.sqlite")
+    sent = []
+    worker = runner.Worker(DemoFeed(), Market(), journal, lambda text: sent.append(text) or True, "test", [])
+    assert worker.poll()
+    assert len(journal.active(NOW)) == 1
+    assert len(sent) == 1 and "DIREZIONE: LONG" in sent[0]
+
+
 def test_premarket_catalyst_is_evaluated_in_first_session_hour(monkeypatch, tmp_path):
     opened = datetime(2026, 11, 20, 14, 30, tzinfo=timezone.utc)
     now = opened + timedelta(minutes=20)
