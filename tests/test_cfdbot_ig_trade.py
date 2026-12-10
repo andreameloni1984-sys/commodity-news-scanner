@@ -193,6 +193,71 @@ def test_run_pass_does_nothing_without_configuration():
     assert client.price_calls == [] and client.opened == []
 
 
+def test_registry_keeps_every_evaluation_and_every_order():
+    st = {}
+    client = FakeClient()
+    cfg = {"base": "x", "api_key": "k", "username": "u", "password": "p"}
+    with patch.object(T, "exec_config", return_value=cfg), \
+            patch.object(T.strategy, "evaluate", side_effect=lambda bars: (
+                _setup("LONG") if bars.symbol == "oro" and len(bars) >= strategy.MIN_BARS else None)):
+        T.run_pass(NOW, st, 1.1, lambda m: None, client_factory=lambda c: client)
+    reg = T._ig_state(st)["registro"]
+    valutazioni = {r["mercato"]: r["direzione"] for r in reg if r["tipo"] == "valutazione"}
+    assert set(valutazioni) == set(T.MARKETS)
+    assert valutazioni["oro"] == "LONG" and valutazioni["wti"] is None
+    ordini = [r for r in reg if r["tipo"] == "ordine"]
+    assert [(o["mercato"], o["esito"]) for o in ordini] == [("oro", "aperta")]
+    assert ordini[0]["dealReference"] == client.opened[0]["dealReference"]
+    assert ordini[0]["capitale_libero_eur"] == 200.0
+
+
+def test_registry_keeps_skipped_orders_with_their_reason():
+    st = {}
+    client = FakeClient()
+    cfg = {"base": "x", "api_key": "k", "username": "u", "password": "p"}
+    with patch.object(client, "market_details", return_value={
+            "market_status": "TRADEABLE", "bid": 8900.0, "offer": 8902.0, "value_of_one_pip": 10.0,
+            "margin_factor_pct": 10.0, "min_deal_size": 1.0, "min_stop_or_profit_distance": 12.0}), \
+            patch.object(T, "exec_config", return_value=cfg), \
+            patch.object(T.strategy, "evaluate", side_effect=lambda bars: (
+                _setup("LONG", atr=10.0) if bars.symbol == "brent" else None)):
+        T.run_pass(NOW, st, 1.1, lambda m: None, client_factory=lambda c: client)
+    ordini = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "ordine"]
+    assert [(o["mercato"], o["esito"]) for o in ordini] == [("brent", "non eseguita")]
+    assert "richiede" in ordini[0]["motivo"]
+    assert client.opened == []
+
+
+def test_registry_keeps_closures_with_entry_and_reason():
+    st = {}
+    T._ig_state(st)["trades"] = [{"key": "oro", "epic": "CS.D.CFEGOLD.CEB.IP", "direction": "BUY",
+                                  "size": 0.2, "dealId": "DEAL1", "dealReference": "R1",
+                                  "opened_at": NOW.isoformat(), "entry_ig": 3701.5, "margin_eur": 40.0}]
+    T.maintain(FakeClient(open_deals=[]), st, NOW + timedelta(hours=2), lambda m: None)
+    chiusure = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "chiusura"]
+    assert len(chiusure) == 1
+    assert (chiusure[0]["mercato"], chiusure[0]["motivo"], chiusure[0]["entry_ig"]) == (
+        "oro", "stop o target", 3701.5)
+
+
+def test_registry_keeps_each_account_transaction_once():
+    st = {}
+    rows = [
+        {"reference": "A", "cashTransaction": False, "dateUtc": "2026-12-10T19:00:00",
+         "profitAndLoss": "EUR 3.20", "instrumentName": "Gold"},
+        {"reference": "B", "cashTransaction": True, "dateUtc": "2026-12-10T19:00:00",
+         "profitAndLoss": "EUR 100.00"},
+        {"reference": "C", "cashTransaction": False, "dateUtc": "2026-12-09T10:00:00",
+         "profitAndLoss": "EUR 50.00"},
+    ]
+    client = FakeClient(transactions=rows)
+    T.refresh_ledger(client, st, NOW)
+    T.refresh_ledger(client, st, NOW)
+    reg = T._ig_state(st)["registro"]
+    assert [r["tipo"] for r in reg] == ["transazione", "movimento_conto"]
+    assert reg[0]["riga"]["reference"] == "A"
+
+
 def test_exec_is_off_by_default_and_refuses_live():
     assert exec_config({}) is None
     with pytest.raises(IGConfigError):

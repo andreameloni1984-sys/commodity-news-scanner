@@ -61,8 +61,38 @@ def _utc(stamp: str) -> datetime | None:
 
 
 def _ig_state(st: dict) -> dict:
-    return st.setdefault("ig", {"trades": [], "bars": {}, "last_eval": {}, "waiting": {},
-                                "ledger": {"realized_eur": 0.0, "seen": [], "started": None}})
+    ig = st.setdefault("ig", {"trades": [], "bars": {}, "last_eval": {}, "waiting": {},
+                              "ledger": {"realized_eur": 0.0, "seen": [], "started": None},
+                              "registro": []})
+    ig.setdefault("registro", [])
+    return ig
+
+
+REGISTRY_FIELDS = ("reference", "dateUtc", "openDateUtc", "instrumentName", "period",
+                   "transactionType", "size", "openLevel", "closeLevel", "profitAndLoss",
+                   "currency", "cashTransaction")
+
+
+def _log(st: dict, now: datetime, tipo: str, **campi) -> None:
+    """Registro di tutto ciò che il bot IG decide o osserva: valutazioni, ordini, chiusure, conto."""
+    _ig_state(st)["registro"].append({"quando": now.isoformat(), "tipo": tipo, **campi})
+
+
+def _riga(row: dict) -> dict:
+    return {campo: row.get(campo) for campo in REGISTRY_FIELDS}
+
+
+def _posizione(trade: dict) -> dict:
+    return {"mercato": trade.get("key"), "epic": trade.get("epic"), "dealId": trade.get("dealId"),
+            "dealReference": trade.get("dealReference"), "direzione": trade.get("direction"),
+            "size": trade.get("size"), "margin_eur": trade.get("margin_eur"),
+            "entry_ig": trade.get("entry_ig"), "stop_ig": trade.get("stop_ig"),
+            "target_ig": trade.get("target_ig"), "setup": trade.get("setup"),
+            "aperta_il": trade.get("opened_at")}
+
+
+def _segnale(market: IGMarket, bar_id: str, setup: strategy.Setup) -> dict:
+    return {"mercato": market.key, "barra": bar_id, "direzione": setup.direction, "tipo_segnale": setup.kind}
 
 
 def _cached_bars(entry: dict, key: str) -> Bars:
@@ -108,11 +138,14 @@ def refresh_ledger(client: IGExec, st: dict, now: datetime) -> None:
     seen = set(ledger["seen"])
     for row in client.transactions():
         reference = row.get("reference")
-        if not reference or reference in seen or row.get("cashTransaction"):
+        if not reference or reference in seen:
             continue
         seen.add(reference)
         when = _utc(row.get("dateUtc") or "")
         if started and when and when < started:
+            continue
+        _log(st, now, "movimento_conto" if row.get("cashTransaction") else "transazione", riga=_riga(row))
+        if row.get("cashTransaction"):
             continue
         profit = _parse_eur(row.get("profitAndLoss"))
         if profit is None:
@@ -135,6 +168,11 @@ def _parse_eur(text) -> float | None:
 
 def pool(st: dict) -> float:
     return ig_sizing.pool_eur([_ig_state(st)["ledger"]["realized_eur"]])
+
+
+def _free_eur(st: dict) -> float:
+    trades = _ig_state(st)["trades"]
+    return ig_sizing.free_eur(pool(st), [float(t.get("margin_eur", 0.0)) for t in trades])
 
 
 def execute(client: IGExec, st: dict, market: IGMarket, setup: strategy.Setup,
@@ -209,6 +247,7 @@ def maintain(client: IGExec, st: dict, now: datetime, emit: Callable[[str], None
             if trade.get("dealId") is None:
                 if age > PENDING_DEAL_AFTER:
                     emit(f"IG demo · {trade['key']}: ordine senza conferma, riga scartata")
+                    _log(st, now, "ordine_senza_conferma", **_posizione(trade))
                 else:
                     kept.append(trade)
                 continue
@@ -217,6 +256,7 @@ def maintain(client: IGExec, st: dict, now: datetime, emit: Callable[[str], None
                 continue
             emit(f"IG demo · {trade['key']} {trade['direction']}: posizione chiusa da stop o target "
                  f"(prezzo di ingresso {trade['entry_ig']})")
+            _log(st, now, "chiusura", motivo="stop o target", **_posizione(trade))
         trades[:] = kept
     refresh_ledger(client, st, now)
 
@@ -250,10 +290,13 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
         if ig["last_eval"].get(market.key) == bar_id:
             continue
         setup = strategy.evaluate(done)
+        _log(st, now, "valutazione", mercato=market.key, barra=bar_id, chiusura_barra=float(done.close[-1]),
+             direzione=setup.direction if setup else None, tipo_segnale=setup.kind if setup else None)
         if not setup:
             ig["last_eval"][market.key] = bar_id
             ig["waiting"].pop(market.key, None)
             continue
+        libero = _free_eur(st)
         try:
             outcome, text = execute(client, st, market, setup, eurusd, now)
         except IGAPIError as exc:
@@ -263,8 +306,16 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
             if ig["waiting"].get(market.key) != bar_id:
                 ig["waiting"][market.key] = bar_id
                 emit(f"IG demo · segnale {setup.direction} {text}; riprovo al prossimo giro")
+                _log(st, now, "ordine", **_segnale(market, bar_id, setup), esito="attesa", motivo=text)
             continue
         ig["last_eval"][market.key] = bar_id
         ig["waiting"].pop(market.key, None)
         emit(f"IG demo · segnale {setup.direction} ({setup.kind}) {'eseguito' if outcome == 'aperta' else 'non eseguito'}: "
              f"{text}")
+        if outcome == "aperta":
+            _log(st, now, "ordine", **{**_segnale(market, bar_id, setup), **_posizione(ig["trades"][-1]),
+                                       "esito": "aperta", "testo": text,
+                                       "capitale_libero_eur": round(libero, 2)})
+        else:
+            _log(st, now, "ordine", **_segnale(market, bar_id, setup), esito="non eseguita",
+                 motivo=text, capitale_libero_eur=round(libero, 2))
