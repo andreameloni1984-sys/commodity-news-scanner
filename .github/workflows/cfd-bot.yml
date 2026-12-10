@@ -27,6 +27,12 @@ jobs:
       ACCOUNT_SIZE: ${{ vars.ACCOUNT_SIZE }}
       RISK_PCT: ${{ vars.RISK_PCT }}
       CFD_INSTRUMENTS: ${{ vars.CFD_INSTRUMENTS }}
+      # Ordini sul conto demo IG: ogni segnale apre una posizione. IG_ENV deve restare "demo".
+      IG_TRADING: "on"
+      IG_ENV: demo
+      IG_API_KEY: ${{ secrets.IG_API_KEY }}
+      IG_USERNAME: ${{ secrets.IG_USERNAME }}
+      IG_PASSWORD: ${{ secrets.IG_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

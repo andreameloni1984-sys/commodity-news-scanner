@@ -12,7 +12,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import crypto, ict, indicators, messages, notify, rebound, report_card, strategy, vol_alert
+from . import crypto, ict, ig_trade, indicators, messages, notify, rebound, report_card, strategy, vol_alert
 from . import sputnik_context
 from . import state as state_mod
 from .data import Bars, DataError, completed_daily, fetch
@@ -333,6 +333,12 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
             sig["sputnik"] = sputnik_context.annotate(inst.key, sig["direction"], sputnik_ctx or None, now)
             st["open"][inst.key] = sig
             emit(messages.new_signal(inst, sig))
+
+    if not dry_run:
+        try:
+            ig_trade.run_pass(now, st, eurusd, emit)
+        except Exception:  # noqa: BLE001 — il conto demo IG non deve fermare il bot paper
+            log.exception("IG non eseguito")
 
     today = now.strftime("%Y-%m-%d")
     if now.hour >= SUMMARY_HOUR_UTC and st.get("last_summary") != today and now.weekday() < 5:
