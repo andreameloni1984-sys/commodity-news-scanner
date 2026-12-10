@@ -264,3 +264,24 @@ def test_exec_is_off_by_default_and_refuses_live():
         exec_config({"IG_TRADING": "on", "IG_ENV": "live", "IG_API_KEY": "k",
                      "IG_USERNAME": "u", "IG_PASSWORD": "p"})
     assert exec_config({"IG_TRADING": "on", "IG_API_KEY": "k", "IG_USERNAME": "u"}) is None
+
+
+class NoEquityDataClient(FakeClient):
+    def daily_prices(self, epic, num):
+        if epic == T.MARKETS["eni"].epic:
+            raise IGAPIError("/prices/EF.D.ENIIM.CASH.IP/DAY/260: HTTP 403 (unauthorised.access.to.equity.exception)")
+        return super().daily_prices(epic, num)
+
+
+def test_registry_keeps_a_market_without_ig_data_once_a_day():
+    st = {}
+    client = NoEquityDataClient()
+    cfg = {"base": "x", "api_key": "k", "username": "u", "password": "p"}
+    with patch.object(T, "exec_config", return_value=cfg), \
+            patch.object(T.strategy, "evaluate", return_value=None):
+        T.run_pass(NOW, st, 1.1, lambda m: None, client_factory=lambda c: client)
+        T.run_pass(NOW + timedelta(hours=1), st, 1.1, lambda m: None, client_factory=lambda c: client)
+        T.run_pass(NOW + timedelta(days=1), st, 1.1, lambda m: None, client_factory=lambda c: client)
+    eni = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "valutazione" and r.get("mercato") == "eni"]
+    assert [r["esito"] for r in eni] == ["dati IG non disponibili", "dati IG non disponibili"]
+    assert "equity" in eni[0]["motivo"]

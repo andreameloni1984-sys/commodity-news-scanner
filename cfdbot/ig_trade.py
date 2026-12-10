@@ -65,6 +65,7 @@ def _ig_state(st: dict) -> dict:
                               "ledger": {"realized_eur": 0.0, "seen": [], "started": None},
                               "registro": []})
     ig.setdefault("registro", [])
+    ig.setdefault("dati_mancanti", {})
     return ig
 
 
@@ -261,6 +262,15 @@ def maintain(client: IGExec, st: dict, now: datetime, emit: Callable[[str], None
     refresh_ledger(client, st, now)
 
 
+def _dati_mancanti(st: dict, now: datetime, market: IGMarket, exc: Exception) -> None:
+    """Registra una volta al giorno che IG non fornisce le barre di uno strumento, con il motivo."""
+    ig = _ig_state(st)
+    giorno = now.strftime("%Y-%m-%d")
+    if ig["dati_mancanti"].get(market.key) != giorno:
+        ig["dati_mancanti"][market.key] = giorno
+        _log(st, now, "valutazione", mercato=market.key, esito="dati IG non disponibili", motivo=str(exc))
+
+
 def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str], None],
              client_factory: Callable[[dict], IGExec] = IGExec) -> None:
     """Un passaggio del bot: aggiorna, valuta le barre nuove, apre gli ordini."""
@@ -280,6 +290,7 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
             bars = refresh_bars(client, st, market, now)
         except IGAPIError as exc:
             log.error("[IG] barre %s non disponibili: %s", market.key, exc)
+            _dati_mancanti(st, now, market, exc)
             continue
         if bars is None or len(bars) < strategy.MIN_BARS:
             continue
