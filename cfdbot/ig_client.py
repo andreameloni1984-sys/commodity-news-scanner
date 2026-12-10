@@ -132,6 +132,9 @@ class IGClient:
             "max_deal_size": value(rules.get("maxDealSize")),
             "min_stop_or_profit_distance": value(rules.get("minNormalStopOrLimitDistance")),
             "market_status": snapshot.get("marketStatus"),
+            "bid": snapshot.get("bid"),
+            "offer": snapshot.get("offer"),
+            "update_time": snapshot.get("updateTimeUTC") or snapshot.get("updateTime"),
         }
 
 

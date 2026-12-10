@@ -51,6 +51,7 @@ def test_market_details_maps_dealing_rules():
     assert d["min_stop_or_profit_distance"] == 1.0
     assert d["currencies"] == ["USD"]
     assert d["market_status"] == "TRADEABLE"
+    assert d["bid"] is None and d["update_time"] is None  # campi assenti nel finto: restano None
 
 
 def test_market_details_uses_version_3_and_no_order_endpoint():
