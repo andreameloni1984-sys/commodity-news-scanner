@@ -8,6 +8,10 @@ on:
         description: "Cerca mercati per nome (solo lettura). Vuoto = check conto"
         required: false
         default: ""
+      epics:
+        description: "Regole di negoziazione per epic separati da virgola (solo lettura). Vuoto = nessuno"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -28,6 +32,11 @@ jobs:
       - name: Login IG demo e lettura
         if: inputs.search_term == ''
         run: python -m cfdbot.ig_client
+      - name: Regole di negoziazione IG demo (solo lettura)
+        if: inputs.epics != ''
+        env:
+          EPICS: ${{ inputs.epics }}
+        run: python -m cfdbot.ig_client --details "$EPICS"
       - name: Ricerca mercati IG demo (solo lettura)
         if: inputs.search_term != ''
         env:

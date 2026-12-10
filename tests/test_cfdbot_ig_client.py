@@ -105,7 +105,7 @@ def test_client_exposes_no_order_methods():
     public = [name for name in dir(IGClient) if not name.startswith("_")]
     for name in public:
         assert not name.lower().startswith(forbidden), name
-    assert set(public) == {"login", "accounts", "positions", "search_markets"}
+    assert set(public) == {"login", "accounts", "positions", "search_markets", "market_details"}
     assert not hasattr(ig_client, "place_order")
 
 

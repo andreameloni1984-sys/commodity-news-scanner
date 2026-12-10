@@ -113,6 +113,28 @@ class IGClient:
         ]
 
 
+    def market_details(self, epic: str) -> dict:
+        """Regole di negoziazione di un epic. Solo lettura: nessun dato di conto."""
+        data = self._get("/markets/" + requests.utils.quote(epic.strip(), safe=""), "3")
+        instrument = data.get("instrument") or {}
+        rules = data.get("dealingRules") or {}
+        snapshot = data.get("snapshot") or {}
+
+        def value(node) -> float | None:
+            return node.get("value") if isinstance(node, dict) else None
+
+        return {
+            "epic": epic.strip(),
+            "name": instrument.get("name"),
+            "currencies": [c.get("code") for c in instrument.get("currencies", []) if isinstance(c, dict)],
+            "value_of_one_pip": instrument.get("valueOfOnePip"),
+            "min_deal_size": value(rules.get("minDealSize")),
+            "max_deal_size": value(rules.get("maxDealSize")),
+            "min_stop_or_profit_distance": value(rules.get("minNormalStopOrLimitDistance")),
+            "market_status": snapshot.get("marketStatus"),
+        }
+
+
 def search_check(term: str, env: Mapping[str, str] | None = None, http=None) -> str:
     """Esegue login e ricerca mercati, e restituisce una riga per mercato. Nessun dato di conto."""
     client = IGClient(load_config(env), http=http)
@@ -121,6 +143,21 @@ def search_check(term: str, env: Mapping[str, str] | None = None, http=None) -> 
     if not rows:
         return f"nessun mercato per '{term}'"
     return "\n".join(f"{r['epic']} | {r['name']} | {r['type']} | {r['expiry']}" for r in rows)
+
+
+def details_check(epics: list[str], env: Mapping[str, str] | None = None, http=None) -> str:
+    """Regole di negoziazione per una lista di epic. Nessun dato di conto."""
+    client = IGClient(load_config(env), http=http)
+    client.login()
+    lines = []
+    for epic in epics:
+        try:
+            d = client.market_details(epic)
+        except IGAPIError as exc:
+            lines.append(f"{epic} | errore: {exc}")
+            continue
+        lines.append(" | ".join(f"{k}={v}" for k, v in d.items()))
+    return "\n".join(lines)
 
 
 def run_check(env: Mapping[str, str] | None = None, http=None) -> str:
@@ -171,6 +208,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 3 and sys.argv[1] == "--search":
             print(search_check(sys.argv[2]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "--details":
+            print(details_check([e for e in sys.argv[2].split(",") if e.strip()]))
         else:
             print(run_check())
     except (IGConfigError, IGAPIError, requests.RequestException) as exc:
