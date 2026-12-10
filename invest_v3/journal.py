@@ -1,12 +1,17 @@
 """PRAVDA: persistent journal of candidates, emitted signals and their outcomes."""
 import json
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from statistics import mean
 
 from .engine import HORIZONS
 
 OBSERVATION_WINDOW = timedelta(minutes=5)
+
+
+def stamp(moment):
+    """UTC ISO text: SQLite compares these columns as strings, so every offset must match."""
+    return moment.astimezone(timezone.utc).isoformat()
 
 
 class Journal:
@@ -53,7 +58,7 @@ class Journal:
     def add(self, key, event, expires):
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO candidates (id,event,expires) VALUES (?,?,?)",
-                            (key, json.dumps(event), expires.isoformat()))
+                            (key, json.dumps(event), stamp(expires)))
 
     def error(self, now, component, reason):
         with self.db:
@@ -66,7 +71,7 @@ class Journal:
             ORDER BY (latest IS NULL) DESC, (first_signal IS NOT NULL) DESC,
                      json_extract(event, '$.impact') DESC,
                      json_extract(event, '$.published') DESC, id
-        """, (now.isoformat(),)).fetchall()
+        """, (stamp(now),)).fetchall()
 
     def record(self, key, latest):
         with self.db:
@@ -92,7 +97,7 @@ class Journal:
                 continue
             bar = next((b for b in bars if horizon <= b.closed_at <= min(now, horizon + OBSERVATION_WINDOW)), None)
             if bar:
-                observations[str(offset)] = {"price": bar.close, "at": bar.closed_at.isoformat()}
+                observations[str(offset)] = {"price": bar.close, "at": stamp(bar.closed_at)}
             elif now > horizon + OBSERVATION_WINDOW:
                 observations[str(offset)] = {"price": None, "at": None}  # missing: excluded
         if entry and not outcome:
@@ -126,7 +131,7 @@ class Journal:
               AND json_extract(event, '$.category') = ?
               AND json_extract(event, '$.direction') = ?
               AND json_extract(observations, '$."60".at') <= ?
-        """, (key, event.category, event.direction, event.detected.isoformat())).fetchone()
+        """, (key, event.category, event.direction, stamp(event.detected))).fetchone()
         return {"samples": row[0], "mean_return_60m": row[1]} if row[0] else None
 
     def report(self, limit=30):
