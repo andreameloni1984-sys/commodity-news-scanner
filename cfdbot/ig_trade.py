@@ -177,9 +177,17 @@ def _free_eur(st: dict) -> float:
 
 
 def execute(client: IGExec, st: dict, market: IGMarket, setup: strategy.Setup,
-            eurusd: float | None, now: datetime) -> tuple[str, str]:
-    """Apre l'operazione. Restituisce (esito, testo): esito 'aperta', 'saltato' o 'attesa'."""
+            eurusd: float | None, now: datetime, info: dict | None = None) -> tuple[str, str]:
+    """Apre l'operazione. Restituisce (esito, testo): esito 'aperta', 'saltato' o 'attesa'.
+
+    Se `info` è un dizionario, vi scrive lo snapshot IG letto per la decisione.
+    """
     details = client.market_details(market.epic)
+    if info is not None:
+        # Lo snapshot IG cambia in tempo reale: si registra quello letto per decidere l'ordine.
+        info.update({"bid_ig": details.get("bid"), "offer_ig": details.get("offer"),
+                     "snapshot_ig_ora": details.get("update_time"), "letto_alle": now.isoformat(),
+                     "stato_mercato": details.get("market_status")})
     if details.get("market_status") != "TRADEABLE":
         return "attesa", f"{market.key}: mercato IG non negoziabile ({details.get('market_status')})"
     bid, offer = details.get("bid"), details.get("offer")
@@ -308,8 +316,9 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
             ig["waiting"].pop(market.key, None)
             continue
         libero = _free_eur(st)
+        info: dict = {}
         try:
-            outcome, text = execute(client, st, market, setup, eurusd, now)
+            outcome, text = execute(client, st, market, setup, eurusd, now, info=info)
         except IGAPIError as exc:
             log.error("[IG] ordine %s non inviato: %s", market.key, exc)
             outcome, text = "attesa", f"{market.key}: errore IG ({exc})"
@@ -317,7 +326,7 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
             if ig["waiting"].get(market.key) != bar_id:
                 ig["waiting"][market.key] = bar_id
                 emit(f"IG demo · segnale {setup.direction} {text}; riprovo al prossimo giro")
-                _log(st, now, "ordine", **_segnale(market, bar_id, setup), esito="attesa", motivo=text)
+                _log(st, now, "ordine", **_segnale(market, bar_id, setup), **info, esito="attesa", motivo=text)
             continue
         ig["last_eval"][market.key] = bar_id
         ig["waiting"].pop(market.key, None)
@@ -325,8 +334,8 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
              f"{text}")
         if outcome == "aperta":
             _log(st, now, "ordine", **{**_segnale(market, bar_id, setup), **_posizione(ig["trades"][-1]),
-                                       "esito": "aperta", "testo": text,
+                                       **info, "esito": "aperta", "testo": text,
                                        "capitale_libero_eur": round(libero, 2)})
         else:
-            _log(st, now, "ordine", **_segnale(market, bar_id, setup), esito="non eseguita",
+            _log(st, now, "ordine", **_segnale(market, bar_id, setup), **info, esito="non eseguita",
                  motivo=text, capitale_libero_eur=round(libero, 2))

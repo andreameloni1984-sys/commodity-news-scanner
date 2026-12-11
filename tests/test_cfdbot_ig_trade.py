@@ -209,6 +209,8 @@ def test_registry_keeps_every_evaluation_and_every_order():
     assert [(o["mercato"], o["esito"]) for o in ordini] == [("oro", "aperta")]
     assert ordini[0]["dealReference"] == client.opened[0]["dealReference"]
     assert ordini[0]["capitale_libero_eur"] == 200.0
+    assert (ordini[0]["bid_ig"], ordini[0]["offer_ig"]) == (3701.0, 3702.0)
+    assert "letto_alle" in ordini[0]
 
 
 def test_registry_keeps_skipped_orders_with_their_reason():
