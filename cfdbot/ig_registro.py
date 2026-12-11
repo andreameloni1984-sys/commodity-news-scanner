@@ -16,7 +16,8 @@ def export_lines(state_path) -> list[str]:
     if not path.exists():
         return []
     state = json.loads(path.read_text(encoding="utf-8"))
-    registro = (state.get("ig") or {}).get("registro") or []
+    registro = list((state.get("ig") or {}).get("registro") or [])
+    registro += list((state.get("giorno") or {}).get("registro") or [])   # day trade, solo registrazione
     return [json.dumps(riga, ensure_ascii=False) for riga in registro]
 
 

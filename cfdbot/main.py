@@ -12,7 +12,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import crypto, ict, ig_trade, indicators, messages, notify, rebound, report_card, strategy, vol_alert
+from . import crypto, daytrade_registro, ict, ig_trade, indicators, messages, notify, rebound, report_card, strategy, vol_alert
 from . import sputnik_context
 from . import state as state_mod
 from .data import Bars, DataError, completed_daily, fetch
@@ -339,6 +339,10 @@ def run(now: datetime | None = None, dry_run: bool = False, fetcher: Fetcher = f
             ig_trade.run_pass(now, st, eurusd, emit)
         except Exception:  # noqa: BLE001 — il conto demo IG non deve fermare il bot paper
             log.exception("IG non eseguito")
+        try:
+            daytrade_registro.run_pass(now, st)   # solo registrazione: nessun messaggio
+        except Exception:  # noqa: BLE001 — il registro non deve fermare il bot paper
+            log.exception("registro day trade non eseguito")
 
     today = now.strftime("%Y-%m-%d")
     if now.hour >= SUMMARY_HOUR_UTC and st.get("last_summary") != today and now.weekday() < 5:
