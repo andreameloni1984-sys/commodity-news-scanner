@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -296,6 +296,8 @@ def test_kraken_and_oanda_parsing(monkeypatch):
 
     import time as _t
     now = int(_t.time()) // 86400 * 86400
+    while datetime.fromtimestamp(now, tz=timezone.utc).weekday() >= 5:   # OANDA scarta le candele del weekend
+        now -= 86400
     k = Http({"error": [], "result": {"XXBTZUSD": [[now - 86400, "1", "3", "0.5", "2", "2", "1", 1],
                                                    [now, "2", "4", "1", "3", "3", "1", 1]], "last": now}})
     bars = data._kraken("BTC-USD", "2y", "1d", k)

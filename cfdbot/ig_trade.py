@@ -48,6 +48,9 @@ MARKETS: dict[str, IGMarket] = {
     "brent": IGMarket("brent", "CC.D.LCO.UNC.IP", "USD", 100.0),
     "nasdaq": IGMarket("nasdaq", "IX.D.NASDAQ.IEB.IP", "USD"),
     "sp500": IGMarket("sp500", "IX.D.SPTRD.IEB.IP", "USD"),
+    # Bitcoin "$0,1" (un punto vale 0,10 USD): è la versione che entra nei 50 € alla taglia minima 0,01.
+    # Il Bitcoin "$1" (CS.D.BITCOIN.CEB.IP) non entra: circa 220 € di margine alla taglia minima.
+    "btc": IGMarket("btc", "CS.D.BITCOIN.CEBM.IP", "USD"),
     "eni": IGMarket("eni", "EF.D.ENIIM.CASH.IP", "EUR"),
 }
 

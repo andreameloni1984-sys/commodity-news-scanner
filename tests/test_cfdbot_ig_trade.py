@@ -287,3 +287,9 @@ def test_registry_keeps_a_market_without_ig_data_once_a_day():
     eni = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "valutazione" and r.get("mercato") == "eni"]
     assert [r["esito"] for r in eni] == ["dati IG non disponibili", "dati IG non disponibili"]
     assert "equity" in eni[0]["motivo"]
+
+
+def test_bitcoin_e_nel_registro_dei_mercati_con_l_epic_del_conto_demo():
+    btc = T.MARKETS["btc"]
+    assert btc.epic == "CS.D.BITCOIN.CEBM.IP"
+    assert btc.currency == "USD" and btc.display_div == 1.0

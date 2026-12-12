@@ -69,3 +69,14 @@ def test_size_shrinks_when_free_capital_shrinks():
     small = S.plan_order(free=100.0, price=3717.0, stop_distance=33.89, margin_factor_pct=5.0,
                          min_deal_size=0.1, min_stop_distance=1.0, eur_per_unit=1 / 1.10)
     assert big.size > small.size
+
+
+def test_bitcoin_da_0_10_usd_entra_nei_50_euro_e_quello_da_1_usd_no():
+    # Prezzo e dati del dettaglio IG letti il 12 dicembre: margine 50%, taglia minima 0,01.
+    common = dict(free=200.0, price=47473.0, stop_distance=1500.0, margin_factor_pct=50.0,
+                  min_deal_size=0.01, min_stop_distance=1.0, eur_per_unit=1 / 1.08)
+    piccolo = S.plan_order(value_per_pip=0.10, **common)
+    grande = S.plan_order(value_per_pip=1.00, **common)
+    assert piccolo.ok and piccolo.size == pytest.approx(0.02)
+    assert piccolo.margin_eur <= S.stake_eur(200.0)
+    assert not grande.ok and "richiede" in grande.reason
