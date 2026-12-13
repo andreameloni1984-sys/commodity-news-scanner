@@ -129,6 +129,13 @@ class IGExec(IGClient):
         allowance = (data.get("allowance") or {}).get("remainingAllowance")
         return data.get("prices", []), allowance
 
+    def hourly_prices(self, epic: str, num_points: int) -> tuple[list[dict], int | None]:
+        """Ultime N candele orarie con bid e ask, e allowance residua di dati storici."""
+        path = f"/prices/{requests.utils.quote(epic, safe='')}/HOUR/{int(num_points)}"
+        data = self._get(path, "2")
+        allowance = (data.get("allowance") or {}).get("remainingAllowance")
+        return data.get("prices", []), allowance
+
 
 def transactions_check(env=None, http=None, ore: int = 48) -> str:
     """Solo lettura: operazioni delle ultime ore sul conto demo. Nessun identificativo di conto."""
@@ -142,3 +149,4 @@ def transactions_check(env=None, http=None, ore: int = 48) -> str:
         f"taglia {r.get('size')} | apertura {r.get('openLevel')} | chiusura {r.get('closeLevel')} | "
         f"risultato {r.get('profitAndLoss')}"
         for r in rows)
+

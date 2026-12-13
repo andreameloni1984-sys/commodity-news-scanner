@@ -250,3 +250,20 @@ def test_statistica_weekend_porta_il_petrolio_da_centesimi_a_dollari():
     scaled = ig_weekend.scale(bars, 100.0)
     assert scaled.close == [76.6] and scaled.high == [77.0] and scaled.low == [76.0]
     assert ig_weekend.scale(bars, 1.0) is bars
+
+
+def test_analisi_oraria_weekend_spread_ampiezza_e_variazione_ven_dom():
+    from cfdbot import ig_weekend as W
+
+    def candela(when, bid, ask):
+        q = {"bid": bid, "ask": ask}
+        return {"snapshotTimeUTC": when, "openPrice": q, "highPrice": q, "lowPrice": q, "closePrice": q}
+
+    prezzi = [candela("2026-12-11T20:00:00", 99, 101),    # venerdì, medio 100
+              candela("2026-12-13T20:00:00", 109, 111),   # domenica, medio 110
+              candela("2026-12-14T09:00:00", 110, 111)]   # lunedì, feriale
+    s = W.hourly_stats(W.hourly_rows(prezzi))
+    assert s["ore_weekend"] == 1 and s["ore_feriali"] == 2
+    assert s["spread_weekend"] == pytest.approx(2 / 110)      # ask-bid sopra il medio della domenica
+    assert s["settimane"] == 1
+    assert s["movimento_ven_dom"] == pytest.approx(0.10)
