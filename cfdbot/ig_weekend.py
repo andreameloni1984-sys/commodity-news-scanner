@@ -30,7 +30,7 @@ WEEKEND = (
     ("Dow Jones weekend (Wall Street Cash)", "IX.D.SUNDOW.IEB.IP", 1.0, 55.0),
 )
 HISTORY_BARS = 260
-HOURLY_BARS = 600
+HOURLY_BARS = 1000
 
 
 def scale(bars: Bars, divisor: float) -> Bars:
