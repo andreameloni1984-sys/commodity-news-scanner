@@ -24,6 +24,10 @@ on:
         description: "Operazioni delle ultime 48 ore sul conto demo (solo lettura). true = mostra"
         required: false
         default: ""
+      weekend:
+        description: "Statistica (backtest, solo lettura) della regola sui mercati weekend IG. true = calcola"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -65,3 +69,6 @@ jobs:
       - name: Operazioni IG demo delle ultime 48 ore (solo lettura)
         if: inputs.transactions == 'true'
         run: python -m cfdbot.ig_client --transazioni
+      - name: Statistica weekend IG (backtest, solo lettura)
+        if: inputs.weekend == 'true'
+        run: python -m cfdbot.ig_weekend

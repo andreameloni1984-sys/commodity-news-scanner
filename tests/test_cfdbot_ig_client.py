@@ -237,3 +237,16 @@ def test_transazioni_stampa_le_operazioni_senza_identificativi_di_conto(monkeypa
     assert "Oro | R1" in out and "risultato EUR 1,00" in out and "SEGRETO" not in out
     monkeypatch.setattr(ig_exec.IGExec, "transactions", lambda self, span_seconds=0: [])
     assert ig_exec.transactions_check(env=env).startswith("nessuna operazione")
+
+
+def test_statistica_weekend_porta_il_petrolio_da_centesimi_a_dollari():
+    from datetime import datetime, timezone
+
+    from cfdbot import ig_weekend
+    from cfdbot.data import Bars
+
+    t = [datetime(2026, 12, 12, tzinfo=timezone.utc)]
+    bars = Bars("X", t, [7650.0], [7700.0], [7600.0], [7660.0])
+    scaled = ig_weekend.scale(bars, 100.0)
+    assert scaled.close == [76.6] and scaled.high == [77.0] and scaled.low == [76.0]
+    assert ig_weekend.scale(bars, 1.0) is bars
