@@ -128,3 +128,17 @@ class IGExec(IGClient):
         data = self._get(path, "2")
         allowance = (data.get("allowance") or {}).get("remainingAllowance")
         return data.get("prices", []), allowance
+
+
+def transactions_check(env=None, http=None, ore: int = 48) -> str:
+    """Solo lettura: operazioni delle ultime ore sul conto demo. Nessun identificativo di conto."""
+    client = IGExec(load_config(env), http=http)
+    client.login()
+    rows = client.transactions(span_seconds=ore * 3600)
+    if not rows:
+        return f"nessuna operazione nelle ultime {ore} ore"
+    return "\n".join(
+        f"{r.get('dateUtc')} | {r.get('instrumentName')} | {r.get('reference')} | {r.get('cashTransaction') or ''} | "
+        f"taglia {r.get('size')} | apertura {r.get('openLevel')} | chiusura {r.get('closeLevel')} | "
+        f"risultato {r.get('profitAndLoss')}"
+        for r in rows)

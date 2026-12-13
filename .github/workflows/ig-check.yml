@@ -20,6 +20,10 @@ on:
         description: "Prova barre giornaliere per epic separati da virgola (solo lettura, con codice d'errore IG). Vuoto = nessuna"
         required: false
         default: ""
+      transactions:
+        description: "Operazioni delle ultime 48 ore sul conto demo (solo lettura). true = mostra"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -58,3 +62,6 @@ jobs:
         env:
           PRICES: ${{ inputs.prices }}
         run: python -m cfdbot.ig_client --prices "$PRICES"
+      - name: Operazioni IG demo delle ultime 48 ore (solo lettura)
+        if: inputs.transactions == 'true'
+        run: python -m cfdbot.ig_client --transazioni

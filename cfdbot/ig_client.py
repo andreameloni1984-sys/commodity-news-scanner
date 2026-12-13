@@ -248,6 +248,9 @@ if __name__ == "__main__":
             print(details_check([e for e in sys.argv[2].split(",") if e.strip()]))
         elif len(sys.argv) == 3 and sys.argv[1] == "--prices":
             print(prices_check([e for e in sys.argv[2].split(",") if e.strip()]))
+        elif len(sys.argv) == 2 and sys.argv[1] == "--transazioni":
+            from .ig_exec import transactions_check   # import qui: ig_exec importa questo modulo
+            print(transactions_check())
         else:
             print(run_check())
     except (IGConfigError, IGAPIError, requests.RequestException) as exc:

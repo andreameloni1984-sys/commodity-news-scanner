@@ -223,3 +223,17 @@ def test_prices_check_reports_each_epic_with_ig_error_code_and_only_reads():
     price_urls = [url for url, _ in http.gets if "/prices/" in url]
     assert price_urls and all(url.endswith("/DAY/10") for url in price_urls)
     assert http.posts and len(http.posts) == 1   # solo il login è in POST
+
+
+def test_transazioni_stampa_le_operazioni_senza_identificativi_di_conto(monkeypatch):
+    from cfdbot import ig_exec
+
+    env = {"IG_ENV": "demo", "IG_API_KEY": "k", "IG_USERNAME": "u", "IG_PASSWORD": "p"}
+    monkeypatch.setattr(ig_exec.IGExec, "login", lambda self: None)
+    monkeypatch.setattr(ig_exec.IGExec, "transactions", lambda self, span_seconds=0: [
+        {"dateUtc": "2026-12-13T09:00:00", "instrumentName": "Oro", "reference": "R1", "cashTransaction": None,
+         "size": 0.1, "openLevel": 3700, "closeLevel": 3710, "profitAndLoss": "EUR 1,00", "accountId": "SEGRETO"}])
+    out = ig_exec.transactions_check(env=env)
+    assert "Oro | R1" in out and "risultato EUR 1,00" in out and "SEGRETO" not in out
+    monkeypatch.setattr(ig_exec.IGExec, "transactions", lambda self, span_seconds=0: [])
+    assert ig_exec.transactions_check(env=env).startswith("nessuna operazione")
