@@ -12,7 +12,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import crypto, daytrade_registro, ict, ig_trade, indicators, messages, notify, rebound, report_card, strategy, vol_alert
+from . import crypto, daytrade_registro, ict, ig_prezzi, ig_trade, indicators, messages, notify, rebound, report_card, strategy, vol_alert
 from . import sputnik_context
 from . import state as state_mod
 from .data import Bars, DataError, completed_daily, fetch
@@ -395,7 +395,9 @@ def main() -> int:
     dry = args.dry_run or not notify.configured()
     if dry and not args.dry_run:
         log.warning("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID non impostati: anteprima senza invio e senza salvare lo stato")
-    st = run(dry_run=dry, st=state_mod.load() if not dry else state_mod.empty())
+    # Prezzi recenti da IG solo nel giro reale con il trading IG acceso; in anteprima resta Yahoo.
+    fetcher = fetch if dry else ig_prezzi.fetcher_per_il_bot(fetch)
+    st = run(dry_run=dry, st=state_mod.load() if not dry else state_mod.empty(), fetcher=fetcher)
     if not dry:
         state_mod.save(st)
     return 0
