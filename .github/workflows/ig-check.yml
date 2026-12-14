@@ -28,6 +28,10 @@ on:
         description: "Statistica (backtest, solo lettura) della regola sui mercati weekend IG. true = calcola"
         required: false
         default: ""
+      capital:
+        description: "Prova di sola lettura su Capital.com demo (login, mercati, candele). true = esegue"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -72,3 +76,10 @@ jobs:
       - name: Statistica weekend IG (backtest, solo lettura)
         if: inputs.weekend == 'true'
         run: python -m cfdbot.ig_weekend
+      - name: Prova Capital.com demo (solo lettura)
+        if: inputs.capital == 'true'
+        env:
+          CAPITAL_API_KEY: ${{ secrets.CAPITAL_API_KEY }}
+          CAPITAL_IDENTIFIER: ${{ secrets.CAPITAL_IDENTIFIER }}
+          CAPITAL_PASSWORD: ${{ secrets.CAPITAL_PASSWORD }}
+        run: python -m cfdbot.capital_probe
