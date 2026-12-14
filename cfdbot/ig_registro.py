@@ -19,6 +19,7 @@ def export_lines(state_path) -> list[str]:
     registro = list((state.get("ig") or {}).get("registro") or [])
     registro += list((state.get("giorno") or {}).get("registro") or [])   # day trade, solo registrazione
     registro += list((state.get("weekend") or {}).get("registro") or [])  # weekend IG, solo registrazione
+    registro += list((state.get("orario") or {}).get("registro") or [])   # oro e Nasdaq orari, solo registrazione
     return [json.dumps(riga, ensure_ascii=False) for riga in registro]
 
 

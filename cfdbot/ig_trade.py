@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import ig_sizing, strategy, weekend_registro
+from . import ig_sizing, orario_registro, strategy, weekend_registro
 from .data import Bars, completed_daily
 from .ig_client import IGAPIError
 from .ig_exec import IGExec, exec_config, to_bars
@@ -346,3 +346,7 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
         weekend_registro.run_pass(now, st, client)   # solo registrazione dei mercati weekend: nessun ordine
     except Exception:  # noqa: BLE001 — il registro non deve fermare il bot IG
         log.exception("[IG] registro weekend non aggiornato")
+    try:
+        orario_registro.run_pass(now, st, client)   # solo registrazione di oro e Nasdaq su barre orarie: nessun ordine
+    except Exception:  # noqa: BLE001 — il registro non deve fermare il bot IG
+        log.exception("[IG] registro orario non aggiornato")
