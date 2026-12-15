@@ -32,6 +32,10 @@ on:
         description: "Prova di sola lettura su Capital.com conto reale (login, mercati, candele). true = esegue"
         required: false
         default: ""
+      eventi:
+        description: "Date di rilascio USA da FRED (sola lettura, serve il secret FRED_API_KEY). true = stampa"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -83,3 +87,8 @@ jobs:
           CAPITAL_IDENTIFIER: ${{ secrets.CAPITAL_IDENTIFIER }}
           CAPITAL_PASSWORD: ${{ secrets.CAPITAL_PASSWORD }}
         run: python -m cfdbot.capital_probe
+      - name: Date di rilascio USA da FRED (solo lettura)
+        if: inputs.eventi == 'true'
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python -m cfdbot.eventi_fred
