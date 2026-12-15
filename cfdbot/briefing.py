@@ -51,6 +51,7 @@ ENTRY_AFTER = timedelta(hours=2)    # l'apertura dopo il dato vale per 2 ore
 ENTRY_OBSERVATION = ("🔬 IN OSSERVAZIONE: regola nuova, non ancora provata. Il pagellino dei segnali non la misura: "
                      "la misura il rapporto mensile delle aperture. Questo è solo un avviso, non un ordine.")
 MAX_CHASE_ATR = 1.0                 # come i segnali CFD: se il prezzo è già scappato, niente apertura
+INVALIDA_ATR = 0.5                  # il segnale decade se il prezzo torna 0,5 ATR oltre il livello rotto (lo stop resta a 1,5 ATR)
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
 # Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
 CURRENCIES = ("USD", "EUR", "JPY", "AUD", "CNY", "GBP")
@@ -374,6 +375,7 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
         if (last - level) * s > MAX_CHASE_ATR * atr:
             continue   # il prezzo è già scappato via dal livello: niente apertura
         stop, target = strategy.levels(direction, last, atr)
+        invalida = level - s * INVALIDA_ATR * atr
         d = inst.decimals
         sent[key] = now.isoformat()
         if records is not None:   # misura in osservazione: stessi livelli dell'avviso, come nel backtest
@@ -386,7 +388,8 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
             f"{'massimo' if direction == 'LONG' else 'minimo'} dei 15 minuti dopo {t.astimezone(ROME):%H:%M} ({names}).",
             f"Stop loss {_num(stop, d)} ({_num(strategy.STOP_ATR, 1)} ATR) · take profit {_num(target, d)} "
             f"({_num(strategy.TARGET_ATR, 0)} ATR), come i segnali CFD.",
-            f"Il segnale non vale più se il prezzo torna {'sotto' if direction == 'LONG' else 'sopra'} {_num(level, d)}.",
+            f"Il segnale non vale più se il prezzo torna {'sotto' if direction == 'LONG' else 'sopra'} {_num(invalida, d)} "
+            f"({_num(INVALIDA_ATR, 1)} ATR oltre il livello {_num(level, d)}).",
             "Regola di rottura, non una previsione sulla direzione del dato.",
             ENTRY_OBSERVATION,
         ]))

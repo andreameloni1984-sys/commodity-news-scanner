@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timedelta, timezone
 
-from cfdbot import briefing
+from cfdbot import briefing, strategy
 from cfdbot.data import Bars
 
 from .cfd_helpers import bars_from
@@ -208,6 +208,23 @@ def test_error_in_the_entry_rule_does_not_stop_the_morning_brief(monkeypatch):
     briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9), calendar_fetcher=lambda: [OIL],
                  context_fetcher=lambda: None, send=lambda t: sent.append(t) or True, st={})
     assert any("BOLLETTINO" in t for t in sent)
+
+
+def test_invalidation_is_half_an_atr_beyond_the_broken_level_long_and_short():
+    for price, direction, level in ((80.9, "LONG", 80.5), (79.1, "SHORT", 79.5)):
+        sent = []
+        kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
+                      st={"brief_date": "2026-11-24"})
+        briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, price), **kwargs)
+        entries = [m for m in sent if m.startswith("🟢 APERTURA")]
+        assert len(entries) == 1 and f"APERTURA {direction}" in entries[0]
+        stop = float(re.search(r"Stop loss ([\d,]+)", entries[0]).group(1).replace(",", "."))
+        inv = float(re.search(r"non vale più se il prezzo torna (?:sotto|sopra) ([\d,]+)",
+                              entries[0]).group(1).replace(",", "."))
+        atr = abs(price - stop) / strategy.STOP_ATR
+        sign = 1 if direction == "LONG" else -1
+        assert abs(inv - (level - sign * briefing.INVALIDA_ATR * atr)) < 0.05, (direction, inv)
+        assert f"0,5 ATR oltre il livello {level:.2f}".replace(".", ",") in entries[0]
 
 
 def test_no_breakout_inside_the_range_or_with_a_position_already_open():
