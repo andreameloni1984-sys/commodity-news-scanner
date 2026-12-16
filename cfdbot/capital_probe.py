@@ -1,4 +1,4 @@
-"""Prova di sola lettura dell'API Capital.com (conto demo): login, ricerca mercati, candele.
+"""Prova di sola lettura dell'API Capital.com (conto reale): login, ricerca mercati, candele.
 
 Non apre né chiude ordini. Non stampa token, identificativi di conto né credenziali.
 Gli endpoint sono quelli di Capital.com come li ricordo: la prova serve a verificarli.
@@ -11,7 +11,7 @@ import sys
 
 import requests
 
-BASE = "https://demo-api-capital.backend-capital.com/api/v1"
+BASE = "https://api-capital.backend-capital.com/api/v1"   # conto reale: solo login e letture, nessun ordine
 TERMS = ["Gold", "Oil - US Crude", "Brent", "US 500", "US Tech 100"]
 TIMEOUT = 20
 
