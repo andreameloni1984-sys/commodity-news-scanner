@@ -19,6 +19,9 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+      CAPITAL_API_KEY: ${{ secrets.CAPITAL_API_KEY }}
+      CAPITAL_IDENTIFIER: ${{ secrets.CAPITAL_IDENTIFIER }}
+      CAPITAL_PASSWORD: ${{ secrets.CAPITAL_PASSWORD }}
       TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
       ACCOUNT_SIZE: ${{ vars.ACCOUNT_SIZE }}
       RISK_PCT: ${{ vars.RISK_PCT }}

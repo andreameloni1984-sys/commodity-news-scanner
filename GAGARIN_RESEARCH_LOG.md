@@ -1,3 +1,10 @@
+## 2026-12-16 — Capital.com becomes the first price source (owner decision)
+
+- Decision by the owner: Capital.com (live account, read-only prices) is the first source in `cfdbot/data.py::fetch`, before OANDA, Twelve Data and Kraken; Yahoo futures remain the last fallback. Symbols mapped: GC=F, CL=F, BZ=F, ^GSPC, ^NDX.
+- This overrides the 2026-11-01 rule that CFD/spot prices must not replace continuous futures for commodity signals, stops and targets. For the paper bot and the briefing, the daily bars and last price are now CFD mid prices. Basis differences to watch: the 2026-12-16 check showed Brent about 0.12 USD above the IG quote, the same as the IG minimum stop distance for oil.
+- Unchanged: IG orders (Gagarin IG trading and Stella Rossa) still use IG prices and IG bars; `ig_trade` does not read `data.fetch`.
+- Reversible: remove `_capital` from the source tuple in `fetch`. Without `CAPITAL_*` secrets the source returns nothing and the previous chain applies.
+
 ## 2026-11-03 — Add per-instrument analysis latency telemetry
 
 - Added monotonic timing metadata around each instrument's data fetch and complete analysis, plus the full-universe analysis duration.
