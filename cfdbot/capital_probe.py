@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -103,6 +104,29 @@ def main() -> int:
             quotazione(http, headers, epic)
             candele(http, headers, epic, "HOUR", 24)
             candele(http, headers, epic, "DAY", 30)
+    # Stessa funzione che usa il bot per le barre giornaliere (data.fetch).
+    from . import data
+    for simbolo in ("GC=F", "CL=F", "BZ=F", "^GSPC", "^NDX"):
+        try:
+            barre = data._capital(simbolo, "2y", "1d", requests.Session())
+        except Exception as exc:
+            print(f"barre {simbolo}: errore {type(exc).__name__}")
+            continue
+        if barre is None:
+            print(f"barre {simbolo}: nessuna")
+        else:
+            print(f"barre {simbolo}: {len(barre.close)} giornaliere, ultima chiusura {barre.close[-1]:.2f}")
+    # Finestra di minuti con from e to (serve al registro delle previsioni di Stella).
+    fine = datetime.now(timezone.utc)
+    inizio = fine - timedelta(minutes=90)
+    resp = requests.Session().get(f"{BASE}/prices/GOLD", params={
+        "resolution": "MINUTE", "max": 200, "from": inizio.strftime("%Y-%m-%dT%H:%M:%S"),
+        "to": fine.strftime("%Y-%m-%dT%H:%M:%S")}, headers=headers, timeout=TIMEOUT)
+    print(f"minuti GOLD ultimi 90 minuti: HTTP {resp.status_code}")
+    if resp.status_code == 200:
+        print(f"   barre: {len(resp.json().get('prices', []))}")
+    else:
+        print(_errore(resp))
     return 0
 
 

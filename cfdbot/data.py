@@ -141,6 +141,68 @@ def _range_days(range_: str) -> int:
     return n * {"d": 1, "o": 31, "y": 366}.get(range_[-1], 1) if not range_.endswith("mo") else n * 31
 
 
+# Capital.com (conto reale, sola lettura dei prezzi): prima fonte se ci sono le credenziali CAPITAL_*.
+# Sono prezzi CFD: dal 16 dicembre 2026 sostituiscono i futures di Yahoo per il bot paper e il briefing
+# (decisione del titolare, vedi GAGARIN_RESEARCH_LOG.md). Gli ordini IG non passano da qui.
+CAPITAL_URL = "https://api-capital.backend-capital.com/api/v1"
+CAPITAL = {"GC=F": "GOLD", "CL=F": "OIL_CRUDE", "BZ=F": "OIL_BRENT", "^GSPC": "US500", "^NDX": "US100"}
+CAPITAL_GRAN = {"1d": ("DAY", 1), "1h": ("HOUR", 24), "15m": ("MINUTE_15", 96), "5m": ("MINUTE_5", 288)}
+_CAPITAL_SESSION: dict[str, str] = {}
+
+
+def _capital_mid(node) -> float | None:
+    if not isinstance(node, dict) or node.get("bid") is None or node.get("ask") is None:
+        return None
+    return (float(node["bid"]) + float(node["ask"])) / 2
+
+
+def _capital_headers(http) -> dict | None:
+    key = os.getenv("CAPITAL_API_KEY", "").strip()
+    identifier = os.getenv("CAPITAL_IDENTIFIER", "").strip()
+    password = os.getenv("CAPITAL_PASSWORD", "").strip()
+    if not (key and identifier and password):
+        return None
+    if not _CAPITAL_SESSION:
+        resp = http.post(f"{CAPITAL_URL}/session",
+                         json={"identifier": identifier, "password": password, "encryptedPassword": False},
+                         headers={"X-CAP-API-KEY": key, "Content-Type": "application/json"}, timeout=20)
+        if resp.status_code != 200:
+            raise DataError(f"Capital: login HTTP {resp.status_code}")
+        _CAPITAL_SESSION.update({"X-CAP-API-KEY": key, "CST": resp.headers.get("CST", ""),
+                                 "X-SECURITY-TOKEN": resp.headers.get("X-SECURITY-TOKEN", "")})
+    return dict(_CAPITAL_SESSION)
+
+
+def _capital(symbol: str, range_: str, interval: str, http) -> Bars | None:
+    epic, gran = CAPITAL.get(symbol), CAPITAL_GRAN.get(interval)
+    if not epic or not gran or _range_days(range_) > 3 * 366:
+        return None
+    headers = _capital_headers(http)
+    if headers is None:
+        return None
+    resolution, per_day = gran
+    r = http.get(f"{CAPITAL_URL}/prices/{epic}",
+                 params={"resolution": resolution, "max": min(1000, _range_days(range_) * per_day)},
+                 headers=headers, timeout=20)
+    if r.status_code == 401:   # sessione scaduta: la prossima chiamata fa login di nuovo
+        _CAPITAL_SESSION.clear()
+    r.raise_for_status()
+    rows = []
+    for c in r.json().get("prices", []):
+        t = datetime.fromisoformat(c["snapshotTimeUTC"]).replace(tzinfo=timezone.utc)
+        if resolution == "DAY" and t.weekday() >= 5:
+            continue   # candele del fine settimana: non sono sedute
+        values = [_capital_mid(c.get(k)) for k in ("openPrice", "highPrice", "lowPrice", "closePrice")]
+        if None in values:
+            continue
+        rows.append((t, *values))
+    if not rows:
+        raise DataError(f"nessuna barra Capital per {symbol}")
+    rows.sort(key=lambda x: x[0])
+    return Bars(symbol, [x[0] for x in rows], [x[1] for x in rows], [x[2] for x in rows], [x[3] for x in rows],
+                [x[4] for x in rows], rows[-1][4], datetime.now(timezone.utc), "capital")
+
+
 def _oanda(symbol: str, range_: str, interval: str, http) -> Bars | None:
     token, inst = os.getenv("OANDA_TOKEN", "").strip(), OANDA.get(symbol)
     if not token or not inst or interval not in OANDA_GRAN or _range_days(range_) > 3 * 366:
@@ -210,7 +272,7 @@ def _kraken(symbol: str, range_: str, interval: str, http) -> Bars | None:
 def fetch(symbol: str, range_: str = "2y", interval: str = "1d", session=None, sleep=time.sleep) -> Bars:
     http = session or requests
     if session is None:   # fonti principali; se non rispondono si passa a Yahoo
-        for source in (_oanda, _twelvedata, _kraken):
+        for source in (_capital, _oanda, _twelvedata, _kraken):
             try:
                 bars = source(symbol, range_, interval, http)
             except (requests.RequestException, ValueError, KeyError, StopIteration, DataError) as exc:
