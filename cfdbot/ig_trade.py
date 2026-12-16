@@ -5,8 +5,9 @@ Come funziona, a ogni esecuzione oraria del bot (solo se IG_TRADING=on):
    le ultime). Il bot non usa più Yahoo per questi strumenti: la strategia gira sui prezzi IG.
 2. Su ogni barra giornaliera chiusa nuova valuta la strategia (la stessa del bot).
 3. Se c'è un segnale, apre l'operazione al prezzo IG del momento, con il 25% del capitale libero.
-   Stop e take profit stanno sul server IG; non c'è uscita a tempo.
-4. Segue le posizioni aperte: se non ci sono più, sono state chiuse da stop o target.
+   Stop e take profit stanno sul server IG. Se la posizione è ancora aperta dopo 5 giorni di borsa
+   (come nel backtest) il bot la chiude a mercato.
+4. Segue le posizioni aperte: se non ci sono più, sono state chiuse da stop, target o dal tempo.
 
 Il bot paper (cfdbot.main) resta com'era: il suo registro e il suo backtest non cambiano.
 """
@@ -242,8 +243,41 @@ def execute(client: IGExec, st: dict, market: IGMarket, setup: strategy.Setup,
                       f"capitale libero {free:.1f} €")
 
 
+def _giorni_di_borsa(st: dict, trade: dict, now: datetime) -> int | None:
+    """Barre giornaliere complete con data successiva a quella dell'apertura, come nel backtest.
+    None se la cache non ha le barre dello strumento."""
+    entry = _ig_state(st)["bars"].get(trade["key"])
+    if not entry or not entry.get("time"):
+        return None
+    entry_day = (_utc(trade["opened_at"]) or now).date()
+    done = completed_daily(_cached_bars(entry, trade["key"]), now)
+    return sum(1 for t in done.time if t.date() > entry_day)
+
+
+def _chiudi_a_tempo(client: IGExec, st: dict, trade: dict, now: datetime) -> None:
+    """Chiede a IG di chiudere a mercato una posizione arrivata alla scadenza.
+    La chiusura è riuscita solo quando la posizione sparisce da IG (vedi maintain)."""
+    body = {"dealId": trade["dealId"], "direction": "SELL" if trade["direction"] == "BUY" else "BUY",
+            "size": trade["size"], "orderType": "MARKET"}
+    try:
+        reference = client.close_position(body)
+    except IGAPIError as exc:
+        _log(st, now, "chiusura_non_riuscita", motivo="tempo", errore=str(exc), **_posizione(trade))
+        return
+    try:
+        confirm = client.confirm(reference) if reference else {}
+    except IGAPIError:
+        confirm = {}
+    if confirm.get("dealStatus") == "REJECTED":
+        _log(st, now, "chiusura_non_riuscita", motivo="tempo",
+             errore=confirm.get("reason") or "motivo non indicato", **_posizione(trade))
+        return
+    trade["chiusura_tentata"] = True
+    _log(st, now, "chiusura_richiesta", motivo="tempo", **_posizione(trade))
+
+
 def maintain(client: IGExec, st: dict, now: datetime, emit: Callable[[str], None]) -> None:
-    """Aggiorna le posizioni: chiuse da stop o target, dealId recuperati, storico."""
+    """Aggiorna le posizioni: chiude a tempo quelle scadute, registra chiuse da stop, target o tempo."""
     ig = _ig_state(st)
     trades = ig["trades"]
     if trades:
@@ -263,12 +297,23 @@ def maintain(client: IGExec, st: dict, now: datetime, emit: Callable[[str], None
                 else:
                     kept.append(trade)
                 continue
-            if trade["dealId"] in open_deals or age <= PENDING_DEAL_AFTER:
+            if trade["dealId"] in open_deals:
+                giorni = _giorni_di_borsa(st, trade, now)
+                if giorni is not None and giorni >= strategy.MAX_DAYS:
+                    _chiudi_a_tempo(client, st, trade, now)
+                kept.append(trade)
+                continue
+            if age <= PENDING_DEAL_AFTER:
                 kept.append(trade)   # appena aperta: IG può mostrarla in ritardo
                 continue
-            emit(f"IG demo · {trade['key']} {trade['direction']}: posizione chiusa da stop o target "
-                 f"(prezzo di ingresso {trade['entry_ig']})")
-            _log(st, now, "chiusura", motivo="stop o target", **_posizione(trade))
+            if trade.get("chiusura_tentata"):
+                emit(f"IG demo · {trade['key']} {trade['direction']}: chiusa a mercato dopo "
+                     f"{strategy.MAX_DAYS} giorni di borsa (prezzo di ingresso {trade['entry_ig']})")
+                _log(st, now, "chiusura", motivo="tempo", **_posizione(trade))
+            else:
+                emit(f"IG demo · {trade['key']} {trade['direction']}: posizione chiusa da stop o target "
+                     f"(prezzo di ingresso {trade['entry_ig']})")
+                _log(st, now, "chiusura", motivo="stop o target", **_posizione(trade))
         trades[:] = kept
     refresh_ledger(client, st, now)
 

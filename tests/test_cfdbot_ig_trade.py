@@ -54,6 +54,10 @@ class FakeClient:
             self._open.append({"dealId": deal_id})
         return body["dealReference"]
 
+    def close_position(self, body):
+        self.closed.append(body)
+        return "CLOSE1"
+
     def confirm(self, ref):
         return self.confirm_result
 
@@ -161,13 +165,81 @@ def test_position_closed_by_stop_or_target_is_removed_and_reported():
     assert any("stop o target" in m for m in messages)
 
 
-def test_no_time_exit_for_positions_that_stay_open():
+def _bars_cache(first, last):
+    """Barre giornaliere in cache, una per giorno, nella forma che scrive refresh_bars."""
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    n = len(days)
+    return {"fetched": NOW.isoformat(), "time": [d.strftime("%Y-%m-%dT00:00:00+00:00") for d in days],
+            "open": [3000.0] * n, "high": [3001.0] * n, "low": [2999.0] * n,
+            "close": [3000.0 + i for i in range(n)]}
+
+
+def _acquisto_del_giorno(giorno):
+    return {"key": "oro", "direction": "BUY", "size": 0.5, "dealId": "DEAL1", "dealReference": "R1",
+            "opened_at": datetime(2026, 12, giorno, 18, 0, tzinfo=timezone.utc).isoformat(),
+            "entry_ig": 3701.5, "margin_eur": 40.0}
+
+
+def _stato_con_barre(trade, ultimo_giorno=datetime(2026, 12, 10, tzinfo=timezone.utc)):
+    """Stato con una posizione e le barre in cache; l'ultima barra è quella di oggi, ancora in formazione."""
     st = {}
-    T._ig_state(st)["trades"] = [{"key": "oro", "direction": "BUY", "dealId": "DEAL1",
-                                  "dealReference": "R1", "opened_at": NOW.isoformat(),
-                                  "entry_ig": 3701.5, "margin_eur": 40.0}]
+    T._ig_state(st)["trades"] = [trade]
+    T._ig_state(st)["bars"]["oro"] = _bars_cache(datetime(2026, 11, 25, tzinfo=timezone.utc), ultimo_giorno)
+    return st
+
+
+@pytest.mark.parametrize("giorno_apertura, chiusa", [(4, True), (5, False), (9, False)])
+def test_position_is_closed_at_market_after_five_trading_days(giorno_apertura, chiusa):
+    # Aperta il 4: dal 5 al 9 ci sono 5 barre complete, la barra di oggi (10) non conta.
+    st = _stato_con_barre(_acquisto_del_giorno(giorno_apertura))
+    client = FakeClient(open_deals=[{"dealId": "DEAL1"}])
+    T.maintain(client, st, NOW, lambda m: None)
+    attesa = [{"dealId": "DEAL1", "direction": "SELL", "size": 0.5, "orderType": "MARKET"}]
+    assert (client.closed == attesa) == chiusa
+
+
+def test_closed_at_market_is_reported_once_ig_no_longer_lists_it():
+    st = _stato_con_barre(_acquisto_del_giorno(4))
+    T.maintain(FakeClient(open_deals=[{"dealId": "DEAL1"}]), st, NOW, lambda m: None)
+    assert len(T._ig_state(st)["trades"]) == 1   # resta in elenco finché IG non conferma la chiusura
+    messages = []
+    T.maintain(FakeClient(open_deals=[]), st, NOW + timedelta(hours=1), messages.append)
+    assert T._ig_state(st)["trades"] == []
+    assert any("chiusa a mercato dopo 5 giorni di borsa" in m for m in messages)
+    chiusure = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "chiusura"]
+    assert [r["motivo"] for r in chiusure] == ["tempo"]
+
+
+def test_rejected_close_keeps_the_position_and_retries_next_pass():
+    st = _stato_con_barre(_acquisto_del_giorno(4))
+    client = FakeClient(open_deals=[{"dealId": "DEAL1"}])
+    client.confirm_result = {"dealStatus": "REJECTED", "reason": "MARKET_CLOSED"}
+    T.maintain(client, st, NOW, lambda m: None)
+    assert len(client.closed) == 1
+    assert not T._ig_state(st)["trades"][0].get("chiusura_tentata")
+    assert any(r["tipo"] == "chiusura_non_riuscita" and r["errore"] == "MARKET_CLOSED"
+               for r in T._ig_state(st)["registro"])
+    T.maintain(client, st, NOW + timedelta(hours=1), lambda m: None)
+    assert len(client.closed) == 2
+
+
+def test_close_refused_by_ig_error_is_logged_and_the_position_is_kept():
+    class ChiusuraRifiutata(FakeClient):
+        def close_position(self, body):
+            raise IGAPIError("chiusura: HTTP 500")
+
+    st = _stato_con_barre(_acquisto_del_giorno(4))
+    T.maintain(ChiusuraRifiutata(open_deals=[{"dealId": "DEAL1"}]), st, NOW, lambda m: None)
+    assert len(T._ig_state(st)["trades"]) == 1
+    assert any(r["tipo"] == "chiusura_non_riuscita" for r in T._ig_state(st)["registro"])
+
+
+def test_no_time_exit_without_daily_bars_in_cache():
+    st = {}
+    T._ig_state(st)["trades"] = [_acquisto_del_giorno(4)]
     client = FakeClient(open_deals=[{"dealId": "DEAL1"}])
     T.maintain(client, st, NOW + timedelta(days=10), lambda m: None)
+    assert client.closed == []
     assert len(T._ig_state(st)["trades"]) == 1
 
 
