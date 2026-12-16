@@ -56,6 +56,17 @@ def cerca(http, headers: dict, termine: str) -> list[dict]:
     return mercati
 
 
+def quotazione(http, headers: dict, epic: str) -> None:
+    """Bid e offer in questo momento, per confronto con IG nello stesso controllo."""
+    resp = http.get(f"{BASE}/markets/{epic}", headers=headers, timeout=TIMEOUT)
+    print(f"quotazione {epic}: HTTP {resp.status_code}")
+    if resp.status_code != 200:
+        print(_errore(resp))
+        return
+    snap = resp.json().get("snapshot") or {}
+    print(f"   bid {snap.get('bid')} · offer {snap.get('offer')} · ora {snap.get('updateTime')}")
+
+
 def candele(http, headers: dict, epic: str, risoluzione: str, quante: int) -> None:
     resp = http.get(f"{BASE}/prices/{epic}", params={"resolution": risoluzione, "max": quante},
                     headers=headers, timeout=TIMEOUT)
@@ -89,6 +100,7 @@ def main() -> int:
         mercati = cerca(http, headers, termine)
         if mercati and mercati[0].get("epic"):
             epic = mercati[0]["epic"]
+            quotazione(http, headers, epic)
             candele(http, headers, epic, "HOUR", 24)
             candele(http, headers, epic, "DAY", 30)
     return 0
