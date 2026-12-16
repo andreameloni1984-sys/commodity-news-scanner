@@ -181,7 +181,8 @@ def market(t, last):
 OIL_T = datetime(2026, 11, 24, 15, 30, tzinfo=timezone.utc)      # Crude Oil Inventories, 16:30 a Roma
 
 
-def test_breakout_after_the_window_opens_long_with_stop_and_target_once():
+def test_breakout_after_the_window_opens_long_with_stop_and_target_once(monkeypatch):
+    monkeypatch.setattr(briefing, "INVIA_APERTURE", True)
     sent = []
     kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
                   st={"brief_date": "2026-11-24"})
@@ -210,7 +211,8 @@ def test_error_in_the_entry_rule_does_not_stop_the_morning_brief(monkeypatch):
     assert any("BOLLETTINO" in t for t in sent)
 
 
-def test_invalidation_is_half_an_atr_beyond_the_broken_level_long_and_short():
+def test_invalidation_is_half_an_atr_beyond_the_broken_level_long_and_short(monkeypatch):
+    monkeypatch.setattr(briefing, "INVIA_APERTURE", True)
     for price, direction, level in ((80.9, "LONG", 80.5), (79.1, "SHORT", 79.5)):
         sent = []
         kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
@@ -225,6 +227,15 @@ def test_invalidation_is_half_an_atr_beyond_the_broken_level_long_and_short():
         sign = 1 if direction == "LONG" else -1
         assert abs(inv - (level - sign * briefing.INVALIDA_ATR * atr)) < 0.05, (direction, inv)
         assert f"0,5 ATR oltre il livello {level:.2f}".replace(".", ",") in entries[0]
+
+
+def test_breakout_is_recorded_but_not_sent_while_the_rule_is_unmeasured():
+    sent = []
+    kwargs = dict(calendar_fetcher=lambda: [OIL], send=lambda t: sent.append(t) or True,
+                  st={"brief_date": "2026-11-24"})
+    briefing.run(OIL_T + timedelta(minutes=60), fetcher=market(OIL_T, 80.9), **kwargs)
+    assert not any("APERTURA" in m for m in sent)
+    assert len(kwargs["st"]["aperture"]) == 1 and kwargs["st"]["aperture"][0]["status"] == "aperta"
 
 
 def test_no_breakout_inside_the_range_or_with_a_position_already_open():

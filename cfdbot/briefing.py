@@ -52,6 +52,7 @@ ENTRY_OBSERVATION = ("🔬 IN OSSERVAZIONE: regola nuova, non ancora provata. Il
                      "la misura il rapporto mensile delle aperture. Questo è solo un avviso, non un ordine.")
 MAX_CHASE_ATR = 1.0                 # come i segnali CFD: se il prezzo è già scappato, niente apertura
 INVALIDA_ATR = 0.5                  # il segnale decade se il prezzo torna 0,5 ATR oltre il livello rotto (lo stop resta a 1,5 ATR)
+INVIA_APERTURE = False              # False: le aperture dopo il dato si registrano e si misurano, senza avviso su Telegram
 BRIEF_KEYS = ("oro", "wti", "sp500", "nasdaq")
 # Valute dei dati macro seguiti: il calendario a 360 gradi, ma solo delle grandi economie
 CURRENCIES = ("USD", "EUR", "JPY", "AUD", "CNY", "GBP")
@@ -382,6 +383,8 @@ def entry_lines(t: datetime, es: list[dict], now: datetime, fetcher: Callable, o
             records.append({"key": key, "instrument": k, "direction": direction, "entry": last, "stop": stop,
                             "target": target, "spread": inst.spread, "risk": abs(last - stop),
                             "opened_at": now.isoformat(), "status": "aperta"})
+        if not INVIA_APERTURE:   # solo registrazione: nessun avviso finché la regola non è misurata
+            continue
         names = " · ".join(f"{_tag(e)}{e['title']}" for e in es)
         out.append("\n".join([
             f"🟢 APERTURA {direction} — {inst.name} a {_num(last, d)}: il prezzo ha rotto il "
