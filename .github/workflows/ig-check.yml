@@ -29,7 +29,7 @@ on:
         required: false
         default: ""
       capital:
-        description: "Prova di sola lettura su Capital.com demo (login, mercati, candele). true = esegue"
+        description: "Prova di sola lettura su Capital.com conto reale (login, mercati, candele). true = esegue"
         required: false
         default: ""
 permissions:
