@@ -267,3 +267,42 @@ def test_analisi_oraria_weekend_spread_ampiezza_e_variazione_ven_dom():
     assert s["spread_weekend"] == pytest.approx(2 / 110)      # ask-bid sopra il medio della domenica
     assert s["settimane"] == 1
     assert s["movimento_ven_dom"] == pytest.approx(0.10)
+
+
+class MarketHTTP(FakeHTTP):
+    """IG restituisce i numeri del mercato come stringhe, come sul conto demo."""
+
+    def get(self, url, headers=None, timeout=None):
+        self.gets.append((url, headers))
+        return FakeResp(payload={
+            "instrument": {"name": "Gold", "valueOfOnePip": "0.1", "marginFactor": "5", "marginFactorUnit": "PERCENTAGE"},
+            "dealingRules": {
+                "minDealSize": {"value": "0.5"},
+                "maxDealSize": {"value": "100.0"},
+                "minNormalStopOrLimitDistance": {"value": "3.0"},
+            },
+            "snapshot": {"bid": "3700.5", "offer": "3701.1", "marketStatus": "TRADEABLE"},
+        })
+
+
+def test_market_details_turns_ig_string_numbers_into_floats():
+    client = IGClient(load_config(GOOD_ENV), http=MarketHTTP())
+    client.login()
+    dati = client.market_details("CS.D.GOLD.CFD.IP")
+    assert dati["value_of_one_pip"] == 0.1
+    assert dati["margin_factor_pct"] == 5.0
+    assert dati["min_deal_size"] == 0.5
+    assert dati["max_deal_size"] == 100.0
+    assert dati["min_stop_or_profit_distance"] == 3.0
+    assert dati["bid"] == 3700.5
+    assert dati["offer"] == 3701.1
+    # il prodotto che fallva su Stella: prezzo * valueOfOnePip
+    assert dati["offer"] * dati["value_of_one_pip"] > 0
+
+
+def test_numero_accepts_numbers_strings_and_nothing_else():
+    assert ig_client.numero("1.25") == 1.25
+    assert ig_client.numero(2) == 2.0
+    assert ig_client.numero(None) is None
+    assert ig_client.numero(True) is None
+    assert ig_client.numero("n/d") is None

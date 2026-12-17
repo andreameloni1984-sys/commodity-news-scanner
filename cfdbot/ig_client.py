@@ -21,6 +21,19 @@ REQUIRED_SECRETS = ("IG_API_KEY", "IG_USERNAME", "IG_PASSWORD")
 TIMEOUT = 20
 
 
+def numero(valore):
+    """IG restituisce spesso i numeri come stringhe ("1", "5.0"): qui diventano float, altrimenti None.
+
+    Senza questa conversione prezzo * valueOfOnePip solleva TypeError (come sul conto di Stella, 17 dicembre 2026).
+    """
+    if valore is None or isinstance(valore, bool):
+        return None
+    try:
+        return float(valore)
+    except (TypeError, ValueError):
+        return None
+
+
 class IGConfigError(RuntimeError):
     """Configurazione mancante o ambiente non ammesso."""
 
@@ -142,14 +155,14 @@ class IGClient:
             "epic": epic.strip(),
             "name": instrument.get("name"),
             "currencies": [c.get("code") for c in instrument.get("currencies", []) if isinstance(c, dict)],
-            "value_of_one_pip": instrument.get("valueOfOnePip"),
-            "margin_factor_pct": instrument.get("marginFactor") if instrument.get("marginFactorUnit", "PERCENTAGE") == "PERCENTAGE" else None,
-            "min_deal_size": value(rules.get("minDealSize")),
-            "max_deal_size": value(rules.get("maxDealSize")),
-            "min_stop_or_profit_distance": value(rules.get("minNormalStopOrLimitDistance")),
+            "value_of_one_pip": numero(instrument.get("valueOfOnePip")),
+            "margin_factor_pct": numero(instrument.get("marginFactor")) if instrument.get("marginFactorUnit", "PERCENTAGE") == "PERCENTAGE" else None,
+            "min_deal_size": numero(value(rules.get("minDealSize"))),
+            "max_deal_size": numero(value(rules.get("maxDealSize"))),
+            "min_stop_or_profit_distance": numero(value(rules.get("minNormalStopOrLimitDistance"))),
             "market_status": snapshot.get("marketStatus"),
-            "bid": snapshot.get("bid"),
-            "offer": snapshot.get("offer"),
+            "bid": numero(snapshot.get("bid")),
+            "offer": numero(snapshot.get("offer")),
             "update_time": snapshot.get("updateTimeUTC") or snapshot.get("updateTime"),
         }
 
