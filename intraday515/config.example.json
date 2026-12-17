@@ -1,0 +1,10 @@
+{
+  "demo_mode": true,
+  "risk": {"capital": 10000, "risk_pct": 0.25},
+  "instruments": {
+    "xauusd": {"spread": 0.35, "point_value": 1.0, "size_step": 0.01},
+    "usoil":  {"spread": 0.03, "point_value": 10.0, "size_step": 0.1},
+    "nas100": {"spread": 1.5,  "point_value": 1.0, "size_step": 0.1},
+    "eurusd": {"spread": 0.00008, "point_value": 100000.0, "size_step": 0.01}
+  }
+}
