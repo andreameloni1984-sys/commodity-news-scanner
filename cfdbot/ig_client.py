@@ -29,6 +29,21 @@ class IGAPIError(RuntimeError):
     """Risposta IG non valida. Il messaggio non contiene credenziali."""
 
 
+class IGPermessoError(IGAPIError):
+    """IG nega un mercato per i permessi del conto (per esempio azioni non abilitate).
+
+    Non è un guasto del bot e non si risolve nel codice: va registrato una volta al giorno, non a ogni giro.
+    """
+
+
+def errore_http(resp, contesto: str) -> IGAPIError:
+    """Errore per una risposta HTTP non valida. Un 403 con codice 'unauthorised.*' è un permesso negato."""
+    suffisso = _ig_error_code(resp)
+    if resp.status_code == 403 and suffisso.strip(" ()").startswith("unauthorised."):
+        return IGPermessoError(f"{contesto}: permesso negato dal conto IG{suffisso}")
+    return IGAPIError(f"{contesto}: HTTP {resp.status_code}{suffisso}")
+
+
 def load_config(env: Mapping[str, str] | None = None) -> dict:
     """Legge la configurazione. Rifiuta il live e segnala solo i nomi dei secret mancanti."""
     env = os.environ if env is None else env
@@ -94,7 +109,7 @@ class IGClient:
             raise IGAPIError("chiamata prima del login")
         resp = self._http.get(f"{self._cfg['base']}{path}", headers=self._headers(version), timeout=TIMEOUT)
         if resp.status_code != 200:
-            raise IGAPIError(f"{path}: HTTP {resp.status_code}{_ig_error_code(resp)}")
+            raise errore_http(resp, path)
         return resp.json()
 
     def accounts(self) -> list:
