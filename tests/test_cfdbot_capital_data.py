@@ -126,3 +126,40 @@ def test_se_capital_fallisce_la_catena_continua_con_la_fonte_successiva(monkeypa
     monkeypatch.setattr(data, "_oanda", lambda *args, **kwargs: None)
     monkeypatch.setattr(data, "_twelvedata", lambda *args, **kwargs: sentinella)
     assert data.fetch("GC=F", "2y", "1d") is sentinella
+
+
+class _Barre:
+    def __init__(self, n):
+        self.close = [1.0] * n
+
+
+def test_il_log_dice_quale_fonte_ha_dato_il_prezzo(monkeypatch, caplog):
+    # Il nome della funzione è quello che finisce nel log (source.__name__[1:]): per questo si chiama _capital.
+    def _capital(symbol, range_, interval, http):
+        return _Barre(3)
+
+    monkeypatch.setattr(data, "_capital", _capital)
+    with caplog.at_level("INFO", logger="cfdbot.data"):
+        data.fetch("GC=F", "2y", "1d")
+    messaggi = [r.getMessage() for r in caplog.records if r.name == "cfdbot.data"]
+    assert "GC=F: prezzi da capital (3 barre, 1d)" in messaggi, messaggi
+
+
+def test_il_ripiego_su_una_fonte_successiva_e_visibile_nel_log(monkeypatch, caplog):
+    def _capital(symbol, range_, interval, http):
+        raise data.DataError("Capital: login HTTP 401")
+
+    def _oanda(*args, **kwargs):
+        return None
+
+    def _twelvedata(*args, **kwargs):
+        return _Barre(1)
+
+    monkeypatch.setattr(data, "_capital", _capital)
+    monkeypatch.setattr(data, "_oanda", _oanda)
+    monkeypatch.setattr(data, "_twelvedata", _twelvedata)
+    with caplog.at_level("INFO", logger="cfdbot.data"):
+        data.fetch("GC=F", "2y", "1d")
+    messaggi = [r.getMessage() for r in caplog.records if r.name == "cfdbot.data"]
+    assert any(m.startswith("GC=F: fonte capital non disponibile") for m in messaggi), messaggi
+    assert "GC=F: prezzi da twelvedata (1 barre, 1d)" in messaggi, messaggi

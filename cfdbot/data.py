@@ -269,16 +269,25 @@ def _kraken(symbol: str, range_: str, interval: str, http) -> Bars | None:
                 [x[4] for x in rows], rows[-1][4], datetime.now(timezone.utc), "kraken")
 
 
+def _n_barre(bars) -> object:
+    """Numero di barre per il log; '?' se l'oggetto non ha la serie dei prezzi di chiusura."""
+    close = getattr(bars, "close", None)
+    return len(close) if close is not None else "?"
+
+
 def fetch(symbol: str, range_: str = "2y", interval: str = "1d", session=None, sleep=time.sleep) -> Bars:
     http = session or requests
     if session is None:   # fonti principali; se non rispondono si passa a Yahoo
         for source in (_capital, _oanda, _twelvedata, _kraken):
+            name = source.__name__[1:]
             try:
                 bars = source(symbol, range_, interval, http)
             except (requests.RequestException, ValueError, KeyError, StopIteration, DataError) as exc:
-                log.warning("%s: fonte %s non disponibile (%s), uso Yahoo", symbol, source.__name__[1:], exc)
+                log.warning("%s: fonte %s non disponibile (%s), provo la successiva", symbol, name, exc)
                 bars = None
             if bars is not None:
+                # Ogni prezzo dice da quale fonte viene: senza questa riga, un cambio di fonte non si vede nei log.
+                log.info("%s: prezzi da %s (%s barre, %s)", symbol, name, _n_barre(bars), interval)
                 _save_cache(_cache_file(symbol, range_, interval), bars)
                 return bars
     cache = _cache_file(symbol, range_, interval)
@@ -290,6 +299,7 @@ def fetch(symbol: str, range_: str = "2y", interval: str = "1d", session=None, s
                          params={"range": range_, "interval": interval}, headers=_HEADERS, timeout=20)
             r.raise_for_status()
             bars = parse_chart(symbol, r.json())
+            log.info("%s: prezzi da Yahoo (%s barre, %s)", symbol, _n_barre(bars), interval)
             _save_cache(cache, bars)
             return bars
         except (requests.RequestException, ValueError, DataError) as exc:

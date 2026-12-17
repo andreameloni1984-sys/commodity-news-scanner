@@ -21,7 +21,7 @@ from typing import Callable
 
 from . import ig_sizing, orario_registro, strategy, weekend_registro
 from .data import Bars, completed_daily
-from .ig_client import IGAPIError
+from .ig_client import IGAPIError, IGPermessoError
 from .ig_exec import IGExec, exec_config, to_bars
 
 log = logging.getLogger("cfdbot.ig")
@@ -344,6 +344,10 @@ def run_pass(now: datetime, st: dict, eurusd: float | None, emit: Callable[[str]
     for market in MARKETS.values():
         try:
             bars = refresh_bars(client, st, market, now)
+        except IGPermessoError as exc:
+            # Permesso del conto, non un guasto: niente ERROR a ogni giro, il motivo va nel registro una volta al giorno.
+            _dati_mancanti(st, now, market, exc)
+            continue
         except IGAPIError as exc:
             log.error("[IG] barre %s non disponibili: %s", market.key, exc)
             _dati_mancanti(st, now, market, exc)

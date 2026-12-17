@@ -6,7 +6,7 @@ import pytest
 
 from cfdbot import ig_trade as T
 from cfdbot import strategy
-from cfdbot.ig_client import IGAPIError, IGConfigError
+from cfdbot.ig_client import IGAPIError, IGConfigError, IGPermessoError
 from cfdbot.ig_exec import exec_config, to_bars
 
 NOW = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
@@ -343,22 +343,58 @@ def test_exec_is_off_by_default_and_refuses_live():
 class NoEquityDataClient(FakeClient):
     def daily_prices(self, epic, num):
         if epic == T.MARKETS["eni"].epic:
-            raise IGAPIError("/prices/EF.D.ENIIM.CASH.IP/DAY/260: HTTP 403 (unauthorised.access.to.equity.exception)")
+            raise IGPermessoError("/prices/EF.D.ENIIM.CASH.IP/DAY/260: permesso negato dal conto IG "
+                                  "(unauthorised.access.to.equity.exception)")
         return super().daily_prices(epic, num)
 
 
-def test_registry_keeps_a_market_without_ig_data_once_a_day():
+def test_registry_keeps_a_market_without_ig_data_once_a_day(caplog):
     st = {}
     client = NoEquityDataClient()
     cfg = {"base": "x", "api_key": "k", "username": "u", "password": "p"}
     with patch.object(T, "exec_config", return_value=cfg), \
-            patch.object(T.strategy, "evaluate", return_value=None):
+            patch.object(T.strategy, "evaluate", return_value=None), \
+            caplog.at_level("INFO", logger="cfdbot.ig"):
         T.run_pass(NOW, st, 1.1, lambda m: None, client_factory=lambda c: client)
         T.run_pass(NOW + timedelta(hours=1), st, 1.1, lambda m: None, client_factory=lambda c: client)
         T.run_pass(NOW + timedelta(days=1), st, 1.1, lambda m: None, client_factory=lambda c: client)
     eni = [r for r in T._ig_state(st)["registro"] if r["tipo"] == "valutazione" and r.get("mercato") == "eni"]
     assert [r["esito"] for r in eni] == ["dati IG non disponibili", "dati IG non disponibili"]
     assert "equity" in eni[0]["motivo"]
+    # Il permesso negato non è un errore del bot: nessun ERROR a ogni giro.
+    assert not [r for r in caplog.records if r.levelname == "ERROR" and "eni" in r.getMessage()]
+
+
+def test_other_ig_errors_are_still_logged_as_errors(caplog):
+    class BrokenClient(FakeClient):
+        def daily_prices(self, epic, num):
+            if epic == T.MARKETS["oro"].epic:
+                raise IGAPIError("/prices/oro: HTTP 500")
+            return super().daily_prices(epic, num)
+
+    cfg = {"base": "x", "api_key": "k", "username": "u", "password": "p"}
+    with patch.object(T, "exec_config", return_value=cfg), \
+            patch.object(T.strategy, "evaluate", return_value=None), \
+            caplog.at_level("ERROR", logger="cfdbot.ig"):
+        T.run_pass(NOW, {}, 1.1, lambda m: None, client_factory=lambda c: BrokenClient())
+    assert any(r.levelname == "ERROR" and "oro" in r.getMessage() for r in caplog.records)
+
+
+def test_403_unauthorised_is_a_permission_error_and_other_errors_are_not():
+    from cfdbot.ig_client import errore_http
+
+    class Risposta:
+        def __init__(self, status, code):
+            self.status_code, self._code = status, code
+
+        def json(self):
+            return {"errorCode": self._code} if self._code else {}
+
+    permesso = errore_http(Risposta(403, "unauthorised.access.to.equity.exception"), "/prices/eni")
+    assert isinstance(permesso, IGPermessoError)
+    assert "permesso negato" in str(permesso)
+    assert not isinstance(errore_http(Risposta(500, ""), "/prices/oro"), IGPermessoError)
+    assert not isinstance(errore_http(Risposta(403, "error.security.invalid-details"), "/x"), IGPermessoError)
 
 
 def test_bitcoin_e_nel_registro_dei_mercati_con_l_epic_del_conto_demo():
