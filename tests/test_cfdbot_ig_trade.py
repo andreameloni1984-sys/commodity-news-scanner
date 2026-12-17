@@ -401,3 +401,29 @@ def test_bitcoin_e_nel_registro_dei_mercati_con_l_epic_del_conto_demo():
     btc = T.MARKETS["btc"]
     assert btc.epic == "CS.D.BITCOIN.CEBM.IP"
     assert btc.currency == "USD" and btc.display_div == 1.0
+
+RISPOSTA_ORO_IG = {
+    "instrument": {"name": "Gold", "valueOfOnePip": "0.1", "marginFactor": "5", "marginFactorUnit": "PERCENTAGE"},
+    "dealingRules": {"minDealSize": {"value": "0.5"}, "maxDealSize": {"value": "100.0"},
+                     "minNormalStopOrLimitDistance": {"value": "3.0"}},
+    "snapshot": {"bid": "3700.5", "offer": "3701.1", "marketStatus": "TRADEABLE"},
+}
+
+
+def test_ordine_oro_con_risposta_IG_in_stringhe_arriva_all_invio():
+    """Percorso completo: IG manda i numeri come testo, l'ordine deve comunque partire."""
+    from unittest.mock import Mock, patch
+    from cfdbot.ig_client import load_config
+    from cfdbot.ig_exec import IGExec
+    env = {"IG_API_KEY": "k", "IG_USERNAME": "u", "IG_PASSWORD": "p", "IG_ENV": "demo"}
+    client = IGExec(load_config(env), http=Mock())
+    st = {}
+    with patch.object(client, "_get", return_value=RISPOSTA_ORO_IG), \
+            patch.object(client, "open_position", return_value="R1") as invio, \
+            patch.object(client, "confirm", return_value={"dealStatus": "ACCEPTED", "dealId": "D1"}):
+        outcome, text = T.execute(client, st, GOLD, _setup("SHORT"), 1.1, NOW)
+    assert outcome == "aperta", text
+    body = invio.call_args.args[0]
+    assert body["direction"] == "SELL"
+    assert body["size"] > 0
+    assert isinstance(body["stopDistance"], float)
