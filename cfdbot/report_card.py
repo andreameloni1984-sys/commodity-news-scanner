@@ -114,7 +114,7 @@ def build(st: dict, now: datetime) -> str:
         lines.append("Problemi tecnici registrati: " + ", ".join(f"{k} {v}" for k, v in sorted(errors.items())))
     else:
         lines.append("Problemi tecnici registrati: nessuno")
-    lines += ["", "Confronto atteso dal backtest (10 anni): ~52% vincenti, +0,07R a segnale. "
+    lines += ["", "Confronto con il backtest: non disponibile per l'ICT (nessun test di lungo periodo). "
               "Servono almeno 30 segnali chiusi per un giudizio affidabile."]
     return "\n".join(lines)
 
