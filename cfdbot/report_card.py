@@ -71,7 +71,7 @@ def build(st: dict, now: datetime) -> str:
             lines.append(f"• Regole attuali, stessi segnali: {_line(run)}")
         if run_open:
             lines.append(f"• Ancora in corso: {run_open}")
-        lines.append("Atteso dal test 10 anni: ~39% vincenti ma circa il doppio dei R. Si decide dopo 2-3 mesi.")
+        lines.append("Nessun confronto con il test: il giudizio arriva dopo 2-3 mesi di dati dal vivo.")
     rb = st.get("rebound") or {}
     rb_closed = rb.get("closed") or []
     if rb_closed or rb.get("open"):
@@ -79,7 +79,7 @@ def build(st: dict, now: datetime) -> str:
                    if datetime.fromisoformat(c.get("closed_at", "1970-01-01T00:00:00+00:00")) >= week_ago]
         lines += ["", "🔄 Rimbalzo indici (in osservazione)",
                   "Ultimi 7 giorni: " + _line(rb_week), "Da quando è attivo: " + _line(rb_closed),
-                  f"Aperte: {len(rb.get('open') or {})} · atteso dal test: ~67% vincenti"]
+                  f"Aperte: {len(rb.get('open') or {})}"]
     cr = st.get("crypto") or {}
     cr_closed = cr.get("closed") or []
     if cr_closed or cr.get("open"):
@@ -87,7 +87,7 @@ def build(st: dict, now: datetime) -> str:
                    if datetime.fromisoformat(c.get("closed_at", "1970-01-01T00:00:00+00:00")) >= week_ago]
         lines += ["", "🪙 Cripto (Bitcoin ed Ethereum: LONG sezione Cripto, SHORT con CFD — in osservazione)",
                   "Ultimi 7 giorni: " + _line(cr_week), "Da quando è attivo: " + _line(cr_closed),
-                  f"Aperte: {len(cr.get('open') or {})} · atteso dal test: ~56% vincenti, ~+0,2R a operazione"]
+                  f"Aperte: {len(cr.get('open') or {})}"]
         for d in ("LONG", "SHORT"):
             rows = [c for c in cr_closed if c.get("direction", "LONG") == d]
             if rows:
