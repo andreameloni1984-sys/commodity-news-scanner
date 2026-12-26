@@ -15,12 +15,29 @@ REPORT_WEEKDAY = 5      # sabato
 REPORT_HOUR = 9
 
 
+MIN_CONFRONTO = 10      # sotto questa soglia un confronto su «stessi segnali» è solo rumore
+ETICHETTE_ERRORI = {"dati mancanti": "download dati falliti (conteggio per strumento ed esecuzione)"}
+
+
 def _line(rows: list[dict]) -> str:
     if not rows:
         return "nessun segnale chiuso"
     wins = sum(1 for r in rows if r["r"] > 0)
     total = sum(r["r"] for r in rows)
     return f"{len(rows)} chiusi · vincenti {wins}/{len(rows)} ({wins / len(rows):.0%}) · totale {total:+.1f}R · media {total / len(rows):+.2f}R"
+
+
+def _confronto(rows: list[dict], k_a: str, k_b: str, nome_a: str, nome_b: str) -> str:
+    if len(rows) < MIN_CONFRONTO:
+        return f"• in attesa di almeno {MIN_CONFRONTO} segnali (ora {len(rows)})"
+    return (f"• {nome_a}: totale {sum(c[k_a] for c in rows):+.1f}R · "
+            f"{nome_b}: totale {sum(c[k_b] for c in rows):+.1f}R ({len(rows)} segnali)")
+
+
+def _lato_trend(c: dict) -> str:
+    """Il setup ICT va a favore, contro o senza trend giornaliero chiaro (trend nullo o laterale)."""
+    t, s = c.get("trend"), c.get("side") or 0
+    return "favore" if t and t == s else "contro" if t and t == -s else "altro"
 
 
 def build(st: dict, now: datetime) -> str:
@@ -55,20 +72,19 @@ def build(st: dict, now: datetime) -> str:
     both = [c for c in closed if "r_tp1" in c]
     if both:
         lines += ["", "Take profit 1 (prudente) contro take profit 2 (del bot), sugli stessi segnali:",
-                  f"• TP1: totale {sum(c['r_tp1'] for c in both):+.1f}R · "
-                  f"TP2: totale {sum(c['r'] for c in both):+.1f}R ({len(both)} segnali)"]
+                  _confronto(both, "r_tp1", "r", "TP1", "TP2")]
     tr = [c for c in closed if "r_trail" in c]
     if tr:
         lines += ["", "Stop mobile (3 ATR) contro take profit fisso (2 ATR), sugli stessi segnali:",
-                  f"• Stop mobile: totale {sum(c['r_trail'] for c in tr):+.1f}R · "
-                  f"Take profit fisso: totale {sum(c['r'] for c in tr):+.1f}R ({len(tr)} segnali)"]
+                  _confronto(tr, "r_trail", "r", "Stop mobile", "Take profit fisso")]
     run = [c for c in closed if "r_run" in c]
     run_open = sum(1 for c in closed if c.get("run_pending"))
     if run or run_open:
         lines += ["", "🔬 «Lascia correre» (in osservazione): senza take profit, stop mobile 4 ATR, fino a 20 giorni"]
         if run:
             lines.append(f"• Lascia correre: {_line([{'r': c['r_run']} for c in run])}")
-            lines.append(f"• Regole attuali, stessi segnali: {_line(run)}")
+            lines.append(f"• Regole attuali, stessi segnali: " + (
+                _line(run) if len(run) >= MIN_CONFRONTO else f"in attesa di almeno {MIN_CONFRONTO} segnali (ora {len(run)})"))
         if run_open:
             lines.append(f"• Ancora in corso: {run_open}")
         lines.append("Nessun confronto con il test: il giudizio arriva dopo 2-3 mesi di dati dal vivo.")
@@ -101,17 +117,24 @@ def build(st: dict, now: datetime) -> str:
         ic_week = [c for c in ic if datetime.fromisoformat(c.get("closed_at", "1970-01-01T00:00:00+00:00")) >= week_ago]
         lines += ["", "🔍 Modello ICT (in osservazione, contati anche quelli non segnalati per ritardo dei dati)",
                   "Ultimi 7 giorni: " + _line(ic_week), "Da quando è attivo: " + _line(ic)]
-        with_t = [c for c in ic if c.get("trend") == c.get("side")]
-        against = [c for c in ic if c.get("trend") == -c.get("side", 0)]
-        news = [c for c in ic if c.get("news")]
-        for label, rows in (("a favore del trend", with_t), ("contro il trend", against), ("con dato USA alla rottura", news)):
+        # le tre righe si sommano al totale; il dato USA è un'etichetta sovrapposta, mostrata a parte
+        for lato, label in (("favore", "a favore del trend"), ("contro", "contro il trend"),
+                            ("altro", "trend laterale o assente")):
+            rows = [c for c in ic if _lato_trend(c) == lato]
             if rows:
                 lines.append(f"• {label}: {_line(rows)}")
+        news = [c for c in ic if c.get("news")]
+        if news:
+            lines.append(f"• di cui con dato USA alla rottura (già sopra): {_line(news)}")
+        silenziosi = sum(1 for c in ic if c.get("silent"))
+        if silenziosi:
+            lines.append(f"• di cui non segnalati per ritardo dei dati: {silenziosi}")
     open_now = st.get("open", {})
     lines += ["", f"Posizioni ancora aperte: {len(open_now)}"]
     errors = st.get("errors", {})
     if errors:
-        lines.append("Problemi tecnici registrati: " + ", ".join(f"{k} {v}" for k, v in sorted(errors.items())))
+        lines.append("Problemi tecnici registrati: " + "; ".join(
+            f"{ETICHETTE_ERRORI.get(k, k)}: {v}" for k, v in sorted(errors.items())))
     else:
         lines.append("Problemi tecnici registrati: nessuno")
     lines += ["", "Confronto con il backtest: non disponibile per l'ICT (nessun test di lungo periodo). "

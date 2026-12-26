@@ -213,7 +213,7 @@ def test_tp1_result_is_recorded_for_comparison():
     st = main.run(now=opened + timedelta(hours=5), fetcher=make_fetcher(daily, hourly), sender=lambda t: True, st=st)
     c = st["closed"][0]
     assert c["exit_reason"] == "stop" and c["r"] == -1.0 and c["r_tp1"] == pytest.approx(3.5 / 3, abs=0.01)
-    assert "TP1: totale +1.2R · TP2: totale -1.0R" in report_card.build(st, opened + timedelta(days=1))
+    assert "in attesa di almeno 10 segnali (ora 1)" in report_card.build(st, opened + timedelta(days=1))
 
 
 def test_open_position_with_old_3atr_target_moves_to_2atr():
